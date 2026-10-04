@@ -1,51 +1,42 @@
 import { useState } from "react";
-import reactLogo from "./assets/react.svg";
-import { invoke } from "@tauri-apps/api/core";
+import { buildConfig, MIXED_PORT } from "./core/config";
+import { start, stop } from "./core/singbox";
+import { waitForVersion } from "./core/clash";
 import "./App.css";
 
-function App() {
-  const [greetMsg, setGreetMsg] = useState("");
-  const [name, setName] = useState("");
+// Paste any sing-box outbound here; "direct" works out of the box for testing.
+const DEFAULT_OUTBOUND = `{ "type": "direct" }`;
 
-  async function greet() {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    setGreetMsg(await invoke("greet", { name }));
+export default function App() {
+  const [outbound, setOutbound] = useState(DEFAULT_OUTBOUND);
+  const [status, setStatus] = useState("stopped");
+
+  async function onStart() {
+    try {
+      setStatus("starting…");
+      await start(buildConfig(JSON.parse(outbound)), (code) => setStatus(`exited (code ${code}), see devtools console`));
+      const { version } = await waitForVersion();
+      setStatus(`running · sing-box ${version} · mixed 127.0.0.1:${MIXED_PORT}`);
+    } catch (e) {
+      setStatus(`error: ${e}`);
+    }
+  }
+
+  async function onStop() {
+    await stop();
+    setStatus("stopped");
   }
 
   return (
     <main className="container">
-      <h1>Welcome to Tauri + React</h1>
-
+      <h1>switchyard</h1>
+      <label htmlFor="outbound">Outbound (sing-box JSON)</label>
+      <textarea id="outbound" rows={10} value={outbound} onChange={(e) => setOutbound(e.target.value)} />
       <div className="row">
-        <a href="https://vite.dev" target="_blank">
-          <img src="/vite.svg" className="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img src="/tauri.svg" className="logo tauri" alt="Tauri logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
+        <button onClick={onStart}>Start</button>
+        <button onClick={onStop}>Stop</button>
       </div>
-      <p>Click on the Tauri, Vite, and React logos to learn more.</p>
-
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          greet();
-        }}
-      >
-        <input
-          id="greet-input"
-          onChange={(e) => setName(e.currentTarget.value)}
-          placeholder="Enter a name..."
-        />
-        <button type="submit">Greet</button>
-      </form>
-      <p>{greetMsg}</p>
+      <p role="status">{status}</p>
     </main>
   );
 }
-
-export default App;
