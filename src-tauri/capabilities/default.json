@@ -15,13 +15,13 @@
         {
           "name": "binaries/sing-box",
           "sidecar": true,
-          "args": [
-            "run",
-            "-c",
-            "config.json"
-          ]
+          "args": ["run", "-c", "config.json", "--disable-color"]
         }
       ]
+    },
+    {
+      "identifier": "shell:allow-execute",
+      "allow": [{ "name": "binaries/sing-box", "sidecar": true, "args": ["check", "-c", "config.next.json", "--disable-color"] }]
     },
     "fs:allow-appdata-read-recursive",
     "fs:allow-appdata-write-recursive",

@@ -1,24 +1,43 @@
 import { Child, Command } from "@tauri-apps/plugin-shell";
 import { appDataDir, join } from "@tauri-apps/api/path";
-import { mkdir, writeTextFile } from "@tauri-apps/plugin-fs";
+import { mkdir, rename, writeTextFile } from "@tauri-apps/plugin-fs";
 
+const BIN = "binaries/sing-box";
 // The pid survives webview reloads (dev HMR), so a reload can still kill the old process.
 const PID_KEY = "singbox-pid";
 
-export async function start(config: object, onExit: (code: number | null) => void) {
-  await stop();
-  const dir = await appDataDir();
-  await mkdir(dir, { recursive: true });
-  const path = await join(dir, "config.json");
-  await writeTextFile(path, JSON.stringify(config, null, 2));
+let exited: Promise<void> | null = null;
+let stopping = false;
 
-  // Relative path + cwd: the absolute path has a space on macOS ("Application Support"), and fixed args keep the capability strict.
-  const cmd = Command.sidecar("binaries/sing-box", ["run", "-c", "config.json"], { cwd: dir });
-  cmd.stdout.on("data", (line) => console.log("[sing-box]", line));
-  cmd.stderr.on("data", (line) => console.log("[sing-box]", line));
+/**
+ * Validates `json` with `sing-box check`; on failure throws (the running instance is untouched).
+ * On success swaps it in and restarts sing-box. Relative paths + cwd: the absolute path has a space on
+ * macOS ("Application Support"), and fixed args keep the shell capability strict.
+ */
+export async function applyConfig(json: string, onCrash: (msg: string) => void) {
+  const cwd = await appDataDir();
+  await mkdir(cwd, { recursive: true });
+  await writeTextFile(await join(cwd, "config.next.json"), json);
+  const out = await Command.sidecar(BIN, ["check", "-c", "config.next.json", "--disable-color"], { cwd }).execute();
+  if (out.code !== 0) throw new Error((out.stderr || out.stdout).trim());
+  await rename(await join(cwd, "config.next.json"), await join(cwd, "config.json"));
+
+  await stop();
+  const cmd = Command.sidecar(BIN, ["run", "-c", "config.json", "--disable-color"], { cwd });
+  const tail: string[] = [];
+  const onLine = (line: string) => {
+    console.log("[sing-box]", line);
+    tail.push(line);
+    if (tail.length > 10) tail.shift();
+  };
+  cmd.stdout.on("data", onLine);
+  cmd.stderr.on("data", onLine);
+  let done!: () => void;
+  exited = new Promise((r) => (done = r));
   cmd.on("close", ({ code }) => {
     sessionStorage.removeItem(PID_KEY);
-    onExit(code);
+    done();
+    if (!stopping) onCrash(`sing-box exited (code ${code})\n${tail.join("\n")}`);
   });
   const child = await cmd.spawn();
   sessionStorage.setItem(PID_KEY, String(child.pid));
@@ -26,6 +45,12 @@ export async function start(config: object, onExit: (code: number | null) => voi
 
 export async function stop() {
   const pid = Number(sessionStorage.getItem(PID_KEY));
-  sessionStorage.removeItem(PID_KEY);
-  if (pid) await new Child(pid).kill().catch(() => {});
+  if (!pid) return;
+  stopping = true;
+  await new Child(pid).kill().catch(() => {});
+  // Wait for the exit so the ports are released before the next start. After a webview reload we
+  // don't have the close event any more, so just give it a moment.
+  await (exited ?? new Promise((r) => setTimeout(r, 300)));
+  exited = null;
+  stopping = false;
 }

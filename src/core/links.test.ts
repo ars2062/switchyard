@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { b64decode, parseLink, parseLinks } from "./links";
+import { hasSingbox, singboxCheck } from "./test-singbox";
 
 const UUID = "b831381d-6324-4d53-ad4f-8cda48b30811";
 const PBK = "jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0";
@@ -144,15 +141,7 @@ describe("parseLinks", () => {
 });
 
 // Feeds every parsed outbound to the real sing-box binary, catching wrong field names/shapes.
-const triple = {
-  "darwin-arm64": "aarch64-apple-darwin",
-  "darwin-x64": "x86_64-apple-darwin",
-  "linux-x64": "x86_64-unknown-linux-gnu",
-  "linux-arm64": "aarch64-unknown-linux-gnu",
-}[`${process.platform}-${process.arch}`];
-const bin = `src-tauri/binaries/sing-box-${triple}`;
-
-it.skipIf(!existsSync(bin))("sing-box check accepts all parsed outbounds", () => {
+it.skipIf(!hasSingbox)("sing-box check accepts all parsed outbounds", () => {
   const links = [
     `vless://${UUID}@1.2.3.4:443?security=reality&sni=www.apple.com&pbk=${PBK}&sid=6ba85179e30d4fc2&flow=xtls-rprx-vision`,
     `vless://${UUID}@e.com:443?security=tls&type=ws&host=h.com&path=%2Fws%3Fed%3D2048`,
@@ -164,7 +153,5 @@ it.skipIf(!existsSync(bin))("sing-box check accepts all parsed outbounds", () =>
     "hy2://p@e.com:443?obfs=salamander&obfs-password=x",
   ];
   const outbounds = links.map((l, i) => ({ ...parseLink(l).outbound, tag: `o${i}` }));
-  const file = join(mkdtempSync(join(tmpdir(), "sy-")), "c.json");
-  writeFileSync(file, JSON.stringify({ outbounds }));
-  execFileSync(bin, ["check", "-c", file], { stdio: "pipe" });
+  singboxCheck({ outbounds });
 });

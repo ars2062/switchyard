@@ -3,6 +3,9 @@ import { z } from "zod";
 import { appDataDir, join } from "@tauri-apps/api/path";
 import { exists, mkdir, readTextFile, rename, writeTextFile } from "@tauri-apps/plugin-fs";
 import { fetch } from "@tauri-apps/plugin-http";
+import { invoke } from "@tauri-apps/api/core";
+import { delay } from "./clash";
+import { serverTag } from "./config";
 import { parseLinks, PROTOCOLS } from "./links";
 import { mergeServers } from "./merge";
 
@@ -24,21 +27,38 @@ const SubscriptionSchema = z.object({
   lastError: z.string().optional(),
   autoRefreshHours: z.number().default(0), // 0 = manual only
 });
-// Persisted shape; later phases add proxies, rules, settings.
+const ProxySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  port: z.number().int(),
+  serverId: z.string(),
+  enabled: z.boolean(),
+  ruleSetIds: z.array(z.string()).default([]),
+});
+const SettingsSchema = z.object({
+  logLevel: z.enum(["trace", "debug", "info", "warn", "error"]).default("warn"),
+});
+// Persisted shape; later phases add rules and more settings.
 const DataSchema = z.object({
   servers: z.array(ServerSchema).default([]),
   subscriptions: z.array(SubscriptionSchema).default([]),
+  proxies: z.array(ProxySchema).default([]),
+  settings: SettingsSchema.default({ logLevel: "warn" }),
 });
 
 export type Server = z.infer<typeof ServerSchema>;
 export type Subscription = z.infer<typeof SubscriptionSchema>;
+export type Proxy = z.infer<typeof ProxySchema>;
+export type Settings = z.infer<typeof SettingsSchema>;
 type Data = z.infer<typeof DataSchema>;
 
 interface Store extends Data {
   loaded: boolean;
   error?: string;
-  /** In-memory only: the server Start uses until proxies exist (phase 4). */
-  activeServerId?: string;
+  /** sing-box state, in memory. `error` may be set while running (rejected config, old one kept). */
+  core: { running: boolean; version?: string; error?: string };
+  /** Server ids with a latency test in flight. */
+  testing: string[];
   /** Subscription ids currently being fetched. */
   refreshing: string[];
   load(): Promise<void>;
@@ -48,7 +68,10 @@ interface Store extends Data {
   removeSubscription(id: string): void;
   importLinks(text: string): { added: number; skipped: number; errors: string[] };
   removeServer(id: string): void;
-  setActive(id: string): void;
+  testLatency(ids: string[]): Promise<void>;
+  createProxy(serverId: string): Promise<void>;
+  updateProxy(id: string, patch: Partial<Pick<Proxy, "name" | "serverId" | "enabled">>): void;
+  removeProxy(id: string): void;
 }
 
 const dataFile = async () => join(await appDataDir(), "state.json");
@@ -57,6 +80,10 @@ let loadStarted = false;
 export const useStore = create<Store>()((set, get) => ({
   servers: [],
   subscriptions: [],
+  proxies: [],
+  settings: { logLevel: "warn" },
+  core: { running: false },
+  testing: [],
   refreshing: [],
   loaded: false,
 
@@ -126,11 +153,42 @@ export const useStore = create<Store>()((set, get) => ({
   },
 
   removeServer(id) {
-    set((s) => ({ servers: s.servers.filter((x) => x.id !== id), activeServerId: s.activeServerId === id ? undefined : s.activeServerId }));
+    set((s) => ({ servers: s.servers.filter((x) => x.id !== id) }));
   },
 
-  setActive(id) {
-    set({ activeServerId: id });
+  async testLatency(ids) {
+    set((s) => ({ testing: [...new Set([...s.testing, ...ids])] }));
+    const queue = [...ids];
+    // 8 at a time: hundreds of parallel probes would skew each other's timings.
+    const worker = async () => {
+      for (let id; (id = queue.shift());) {
+        const latency = await delay(serverTag(id));
+        set((s) => ({
+          servers: s.servers.map((x) => (x.id === id ? { ...x, latency } : x)),
+          testing: s.testing.filter((x) => x !== id),
+        }));
+      }
+    };
+    await Promise.all(Array.from({ length: 8 }, worker));
+  },
+
+  async createProxy(serverId) {
+    const server = get().servers.find((s) => s.id === serverId);
+    if (!server) return;
+    // Next port from 2080 that no proxy (even disabled) claims and nothing else on the machine holds.
+    const used = new Set(get().proxies.map((p) => p.port));
+    let port = 2080;
+    while (used.has(port) || !(await invoke<boolean>("port_free", { port }))) port++;
+    const proxy: Proxy = { id: crypto.randomUUID(), name: server.name, port, serverId, enabled: true, ruleSetIds: [] };
+    set((s) => ({ proxies: [...s.proxies, proxy] }));
+  },
+
+  updateProxy(id, patch) {
+    set((s) => ({ proxies: s.proxies.map((p) => (p.id === id ? { ...p, ...patch } : p)) }));
+  },
+
+  removeProxy(id) {
+    set((s) => ({ proxies: s.proxies.filter((p) => p.id !== id) }));
   },
 }));
 
@@ -147,14 +205,15 @@ function autoRefresh() {
 // Persist data on change (debounced). Write-then-rename so a crash never leaves a half-written file.
 let timer: ReturnType<typeof setTimeout> | undefined;
 useStore.subscribe((s, prev) => {
-  if (!s.loaded || (s.servers === prev.servers && s.subscriptions === prev.subscriptions)) return;
+  const keys = ["servers", "subscriptions", "proxies", "settings"] as const;
+  if (!s.loaded || keys.every((k) => s[k] === prev[k])) return;
   clearTimeout(timer);
   timer = setTimeout(async () => {
     try {
       const path = await dataFile();
       await mkdir(await appDataDir(), { recursive: true });
-      const { servers, subscriptions } = useStore.getState();
-      const data: Data = { servers, subscriptions };
+      const { servers, subscriptions, proxies, settings } = useStore.getState();
+      const data: Data = { servers, subscriptions, proxies, settings };
       await writeTextFile(`${path}.tmp`, JSON.stringify(data, null, 2));
       await rename(`${path}.tmp`, path);
     } catch (e) {

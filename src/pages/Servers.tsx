@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Cable, Gauge, Plus, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,7 +8,8 @@ import { cn } from "@/lib/utils";
 import { useStore } from "@/core/store";
 
 export function ServersPage() {
-  const { servers, subscriptions, activeServerId, importLinks, removeServer, setActive } = useStore();
+  const { servers, subscriptions, testing, core, importLinks, removeServer, testLatency, createProxy } = useStore();
+  const [created, setCreated] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [paste, setPaste] = useState<string | null>(null);
   const [result, setResult] = useState<ReturnType<typeof importLinks> | null>(null);
@@ -18,6 +19,12 @@ export function ServersPage() {
   const groups = [{ id: undefined as string | undefined, name: "Manual" }, ...subscriptions]
     .map((g) => ({ ...g, items: shown.filter((s) => s.subscriptionId === g.id) }))
     .filter((g) => g.items.length);
+
+  async function onCreateProxy(id: string) {
+    await createProxy(id);
+    setCreated(id);
+    setTimeout(() => setCreated((c) => (c === id ? null : c)), 1500);
+  }
 
   function onImport() {
     const r = importLinks(paste ?? "");
@@ -29,6 +36,14 @@ export function ServersPage() {
     <div className="space-y-4">
       <div className="flex gap-2">
         <Input placeholder="Search servers…" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <Button
+          variant="outline"
+          disabled={!core.running || !shown.length}
+          title={core.running ? "Test latency of the servers shown" : "sing-box is not running"}
+          onClick={() => testLatency(shown.map((s) => s.id))}
+        >
+          <Gauge /> Test
+        </Button>
         <Button onClick={() => setPaste(paste === null ? "" : null)}>
           <Plus /> Import links
         </Button>
@@ -81,29 +96,17 @@ export function ServersPage() {
               </h2>
               <ul className="divide-y rounded-md border">
                 {g.items.map((s) => (
-                  <li
-                    key={s.id}
-                    onClick={() => setActive(s.id)}
-                    className={cn(
-                      "flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-accent/50",
-                      s.id === activeServerId && "bg-accent",
-                    )}
-                  >
-                    <input type="radio" readOnly checked={s.id === activeServerId} aria-label={`Use ${s.name}`} />
+                  <li key={s.id} className="flex items-center gap-3 px-3 py-1.5">
                     <span className="flex-1 truncate text-sm">{s.name}</span>
                     <Badge variant="secondary">{s.protocol}</Badge>
                     <span className="w-48 truncate text-right font-mono text-xs text-muted-foreground">
                       {String(s.outbound.server)}:{String(s.outbound.server_port)}
                     </span>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label={`Delete ${s.name}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        removeServer(s.id);
-                      }}
-                    >
+                    <Latency ms={s.latency} busy={testing.includes(s.id)} />
+                    <Button size="sm" variant="ghost" onClick={() => onCreateProxy(s.id)} title="Create a local proxy using this server">
+                      <Cable /> {created === s.id ? "Created" : "Proxy"}
+                    </Button>
+                    <Button size="icon" variant="ghost" aria-label={`Delete ${s.name}`} onClick={() => removeServer(s.id)}>
                       <Trash2 />
                     </Button>
                   </li>
@@ -116,4 +119,19 @@ export function ServersPage() {
       )}
     </div>
   );
+}
+
+function Latency({ ms, busy }: { ms?: number; busy: boolean }) {
+  const text = busy ? "…" : ms === undefined ? "" : ms < 0 ? "timeout" : `${ms} ms`;
+  const color =
+    ms === undefined || busy
+      ? ""
+      : ms < 0
+        ? "text-destructive"
+        : ms < 300
+          ? "text-green-600"
+          : ms < 800
+            ? "text-yellow-600"
+            : "text-orange-600";
+  return <span className={cn("w-16 text-right font-mono text-xs tabular-nums", color)}>{text}</span>;
 }

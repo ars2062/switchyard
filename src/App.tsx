@@ -2,10 +2,9 @@ import { useEffect, useState } from "react";
 import { Cable, FileText, Globe, Network, Rss, Server, Settings, Split, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { buildConfig, MIXED_PORT } from "./core/config";
-import { start, stop } from "./core/singbox";
-import { SECRET, waitForVersion } from "./core/clash";
 import { useStore } from "./core/store";
+import { restartCore, startRunner } from "./core/runner";
+import { ProxiesPage } from "./pages/Proxies";
 import { ServersPage } from "./pages/Servers";
 import { SubscriptionsPage } from "./pages/Subscriptions";
 
@@ -21,31 +20,12 @@ const PAGES: [string, LucideIcon][] = [
 
 export default function App() {
   const [page, setPage] = useState("Servers");
-  const { loaded, error, load, servers, activeServerId } = useStore();
-  const active = servers.find((s) => s.id === activeServerId);
-  const [status, setStatus] = useState<{ running: boolean; text: string }>({ running: false, text: "stopped" });
+  const { loaded, error, load, core, proxies } = useStore();
+  const active = proxies.filter((p) => p.enabled).length;
 
   useEffect(() => {
-    load();
+    load().then(startRunner);
   }, [load]);
-
-  async function onStart() {
-    try {
-      setStatus({ running: false, text: "starting…" });
-      await start(buildConfig(active?.outbound ?? { type: "direct" }, SECRET), (code) =>
-        setStatus({ running: false, text: `exited (code ${code})` }),
-      );
-      const { version } = await waitForVersion();
-      setStatus({ running: true, text: `sing-box ${version} · 127.0.0.1:${MIXED_PORT} → ${active?.name ?? "direct"}` });
-    } catch (e) {
-      setStatus({ running: false, text: `error: ${e}` });
-    }
-  }
-
-  async function onStop() {
-    await stop();
-    setStatus({ running: false, text: "stopped" });
-  }
 
   return (
     <div className="flex h-screen bg-background text-foreground">
@@ -69,15 +49,22 @@ export default function App() {
         </nav>
         <div className="mt-auto space-y-2 px-2 text-xs">
           <div className="flex items-center gap-2" role="status">
-            <span className={cn("size-2 shrink-0 rounded-full", status.running ? "bg-green-500" : "bg-muted-foreground")} />
-            <span className="break-all">{status.text}</span>
+            <span className={cn("size-2 shrink-0 rounded-full", core.running ? "bg-green-500" : "bg-destructive")} />
+            <span>{core.running ? `sing-box ${core.version} · ${active} proxy(s) on` : "sing-box stopped"}</span>
           </div>
-          <Button size="sm" className="w-full" variant={status.running ? "outline" : "default"} onClick={status.running ? onStop : onStart}>
-            {status.running ? "Stop" : "Start"}
-          </Button>
+          {core.error && (
+            <Button size="sm" variant="outline" className="w-full" onClick={restartCore}>
+              Restart
+            </Button>
+          )}
         </div>
       </aside>
       <main className="flex-1 overflow-auto p-6">
+        {core.error && (
+          <pre role="alert" className="mb-4 rounded-md border border-destructive/50 p-3 text-xs whitespace-pre-wrap text-destructive">
+            {core.error}
+          </pre>
+        )}
         {error && (
           <div role="alert" className="mb-4 rounded-md border border-destructive/50 p-3 text-sm text-destructive">
             {error}
@@ -88,6 +75,8 @@ export default function App() {
           <ServersPage />
         ) : page === "Subscriptions" ? (
           <SubscriptionsPage />
+        ) : page === "Proxies" ? (
+          <ProxiesPage />
         ) : (
           <p className="text-sm text-muted-foreground">Coming in a later phase.</p>
         )}
