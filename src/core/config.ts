@@ -111,6 +111,9 @@ export function buildConfig({ servers, proxies, rules, settings }: Input, opts: 
           ...(tunServer ? [{ type: "https", tag: "remote", server: "1.1.1.1", detour: serverTag(tunServer) }] : []),
         ],
         final: tunServer ? "remote" : "local",
+        // Hand apps A records only: with an IPv6 TUN address they'd otherwise prefer IPv6, which fails on
+        // IPv4-only networks/servers ("no route to host"). ponytail: make it a setting if someone has working IPv6.
+        strategy: "ipv4_only",
       },
     }),
     experimental: { clash_api: { external_controller: `127.0.0.1:${opts.clashPort}`, secret: opts.secret } },

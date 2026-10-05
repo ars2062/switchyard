@@ -1,7 +1,8 @@
 import { Command, type Child } from "@tauri-apps/plugin-shell";
 import { appDataDir, join } from "@tauri-apps/api/path";
-import { mkdir, readTextFile, rename, writeTextFile } from "@tauri-apps/plugin-fs";
+import { exists, mkdir, readTextFile, rename, writeTextFile } from "@tauri-apps/plugin-fs";
 import { invoke } from "@tauri-apps/api/core";
+import { pushLog } from "./logs";
 
 const BIN = "binaries/sing-box";
 const RUN_ARGS = ["run", "-c", "config.json", "--disable-color"];
@@ -31,7 +32,7 @@ export async function runUser(onCrash: (msg: string) => void) {
   const cmd = Command.sidecar(BIN, RUN_ARGS, { cwd });
   const tail: string[] = [];
   const onLine = (line: string) => {
-    console.log("[sing-box]", line);
+    pushLog("sing-box", line.trimEnd());
     tail.push(line);
     if (tail.length > 10) tail.shift();
   };
@@ -71,10 +72,19 @@ export async function startTun() {
   await invoke("start_tun");
 }
 
-/** Asks the root supervisor to stop, then waits until it has released `port` (the Clash API). */
-export async function stopTun(port: number) {
+/** True while a root supervisor is running (it keeps tun.pid for its lifetime), even one from before an app restart. */
+export async function tunRunning() {
+  return exists(await join(await appDataDir(), "tun.pid"));
+}
+
+/** Asks the root supervisor to stop and waits until it (and so sing-box, and its ports) is gone. */
+export async function stopTun() {
   await writeTextFile(await join(await appDataDir(), "tun.stop"), "");
-  for (let i = 0; i < 20 && !(await invoke<boolean>("port_free", { port })); i++) await new Promise((r) => setTimeout(r, 250));
+  for (let i = 0; i < 60; i++) {
+    if (!(await tunRunning())) return;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error("The TUN supervisor didn't stop within 15s; quit Switchyard to stop it.");
 }
 
 /** Last lines of the root instance's log, for error messages. */

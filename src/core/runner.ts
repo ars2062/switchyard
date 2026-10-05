@@ -2,8 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { clash, clashFetch, SECRET, waitForVersion } from "./clash";
 import { buildConfig } from "./config";
 import { ensureRuleSets } from "./rulesets";
-import { killStale, runUser, startTun, stopTun, swapConfig, tunLogTail } from "./singbox";
+import { killStale, runUser, startTun, stopTun, swapConfig, tunLogTail, tunRunning } from "./singbox";
 import { useStore } from "./store";
+import { pushLog } from "./logs";
 
 // Keeps sing-box running with a config derived from the store; re-applies when the derived JSON changes.
 let applied = "";
@@ -12,8 +13,12 @@ let busy = false;
 let again = false;
 let starting: Promise<void> | null = null;
 let retriedViaProxy = false;
+let tunActive = false; // a root supervisor is running (started or adopted by us)
 
-const setCore = (core: ReturnType<typeof useStore.getState>["core"]) => useStore.setState({ core });
+const setCore = (core: ReturnType<typeof useStore.getState>["core"]) => {
+  if (core.error && core.error !== useStore.getState().core.error) pushLog("app", core.error, "error");
+  useStore.setState({ core });
+};
 
 /** Resolves once the Clash API port is chosen. Shared promise: StrictMode runs effects twice in dev. */
 export function startRunner() {
@@ -22,7 +27,11 @@ export function startRunner() {
 
 async function init() {
   await killStale().catch((e) => console.error("stale sing-box cleanup failed", e));
-  while (!(await invoke<boolean>("port_free", { port: clash.port }))) clash.port++;
+  // A root supervisor from before an app/webview restart: adopt it. Our next config write makes it hot-reload
+  // with this session's secret, rather than prompting again and colliding with it on the ports.
+  tunActive = await tunRunning();
+  if (tunActive) pushLog("app", "Adopted the running TUN session");
+  else while (!(await invoke<boolean>("port_free", { port: clash.port }))) clash.port++;
   schedule();
   useStore.subscribe((s, p) => {
     if (s.servers !== p.servers || s.proxies !== p.proxies || s.rules !== p.rules || s.settings !== p.settings) schedule();
@@ -52,6 +61,7 @@ async function apply() {
     const viaPort = state.core.running ? state.proxies.find((p) => p.enabled)?.port : undefined;
     const { files, errors } = await ensureRuleSets(urls, viaPort);
     useStore.setState({ ruleSetErrors: errors });
+    errors.forEach((e) => pushLog("app", `Rule-set download failed: ${e}`, "warn"));
     if (errors.length && !viaPort && !retriedViaProxy && state.proxies.some((p) => p.enabled)) {
       retriedViaProxy = true;
       again = true; // the affected rules are skipped this round; retry after sing-box starts
@@ -68,6 +78,7 @@ async function apply() {
       return;
     }
     applied = json;
+    pushLog("app", `Config applied (${state.settings.tunEnabled ? "TUN" : "normal"} mode)`);
 
     if (state.settings.tunEnabled) {
       const first = !tunActive;
@@ -79,6 +90,7 @@ async function apply() {
           return disableTun(`TUN not started: ${e}`); // e.g. password dialog cancelled
         }
         tunActive = true;
+        pushLog("app", "TUN supervisor started (root)");
       } // otherwise the root supervisor hot-reloads config.json within ~1s
       try {
         // First start may sit behind a password prompt (pkexec on Linux returns before it's answered).
@@ -89,7 +101,8 @@ async function apply() {
     } else {
       if (tunActive) {
         tunActive = false;
-        await stopTun(clash.port);
+        await stopTun(); // throws if it won't stop: don't start a second instance onto its ports
+        pushLog("app", "TUN stopped");
       }
       await runUser((msg) => {
         applied = ""; // next change (or Restart) retries
@@ -98,6 +111,7 @@ async function apply() {
       setCore({ running: true, version: (await waitForVersion()).version });
     }
   } catch (e) {
+    applied = ""; // retry on the next change or Restart
     setCore({ running: false, error: String(e) });
   } finally {
     busy = false;
@@ -108,11 +122,10 @@ async function apply() {
   }
 }
 
-let tunActive = false;
 
 /** Turns TUN off (falls back to the unprivileged instance on the next apply) and reports why. */
 async function disableTun(reason: string) {
-  if (tunActive) await stopTun(clash.port);
+  if (tunActive) await stopTun().catch((e) => pushLog("app", String(e), "error"));
   tunActive = false;
   applied = "";
   useStore.getState().updateSettings({ tunEnabled: false });

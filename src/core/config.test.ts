@@ -94,9 +94,10 @@ describe("TUN", () => {
         { type: "https", tag: "remote", server: "1.1.1.1", detour: serverTag("srv1") },
       ],
       final: "remote",
+      strategy: "ipv4_only",
     });
     const direct = buildConfig({ ...tunState, settings: { ...tunState.settings, tunServerId: "gone" } }, opts);
-    expect(direct.dns).toEqual({ servers: [{ type: "local", tag: "local" }], final: "local" });
+    expect(direct.dns).toEqual({ servers: [{ type: "local", tag: "local" }], final: "local", strategy: "ipv4_only" });
     expect(direct.route.rules.at(-1)).toEqual({ inbound: [TUN_TAG], outbound: "direct" });
   });
 
