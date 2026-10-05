@@ -2,16 +2,32 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Capability for the main window",
-  "windows": ["main"],
+  "windows": [
+    "main"
+  ],
   "permissions": [
     "core:default",
     "opener:default",
     "shell:allow-kill",
     {
       "identifier": "shell:allow-spawn",
-      "allow": [{ "name": "binaries/sing-box", "sidecar": true, "args": ["run", "-c", "config.json"] }]
+      "allow": [
+        {
+          "name": "binaries/sing-box",
+          "sidecar": true,
+          "args": [
+            "run",
+            "-c",
+            "config.json"
+          ]
+        }
+      ]
     },
     "fs:allow-appdata-read-recursive",
-    "fs:allow-appdata-write-recursive"
+    "fs:allow-appdata-write-recursive",
+    {
+      "identifier": "http:default",
+      "allow": [{ "url": "https://*" }, { "url": "http://*" }]
+    }
   ]
 }

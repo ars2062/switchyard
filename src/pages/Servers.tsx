@@ -8,13 +8,16 @@ import { cn } from "@/lib/utils";
 import { useStore } from "@/core/store";
 
 export function ServersPage() {
-  const { servers, activeServerId, importLinks, removeServer, setActive } = useStore();
+  const { servers, subscriptions, activeServerId, importLinks, removeServer, setActive } = useStore();
   const [query, setQuery] = useState("");
   const [paste, setPaste] = useState<string | null>(null);
   const [result, setResult] = useState<ReturnType<typeof importLinks> | null>(null);
 
   const q = query.toLowerCase();
   const shown = servers.filter((s) => `${s.name} ${s.protocol} ${s.outbound.server}`.toLowerCase().includes(q));
+  const groups = [{ id: undefined as string | undefined, name: "Manual" }, ...subscriptions]
+    .map((g) => ({ ...g, items: shown.filter((s) => s.subscriptionId === g.id) }))
+    .filter((g) => g.items.length);
 
   function onImport() {
     const r = importLinks(paste ?? "");
@@ -70,34 +73,46 @@ export function ServersPage() {
       {servers.length === 0 ? (
         <p className="text-sm text-muted-foreground">No servers yet. Import some share links to get started.</p>
       ) : (
-        <ul className="divide-y rounded-md border">
-          {shown.map((s) => (
-            <li
-              key={s.id}
-              onClick={() => setActive(s.id)}
-              className={cn("flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-accent/50", s.id === activeServerId && "bg-accent")}
-            >
-              <input type="radio" readOnly checked={s.id === activeServerId} aria-label={`Use ${s.name}`} />
-              <span className="flex-1 truncate text-sm">{s.name}</span>
-              <Badge variant="secondary">{s.protocol}</Badge>
-              <span className="w-48 truncate text-right font-mono text-xs text-muted-foreground">
-                {String(s.outbound.server)}:{String(s.outbound.server_port)}
-              </span>
-              <Button
-                size="icon"
-                variant="ghost"
-                aria-label={`Delete ${s.name}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  removeServer(s.id);
-                }}
-              >
-                <Trash2 />
-              </Button>
-            </li>
+        <div className="space-y-4">
+          {groups.map((g) => (
+            <section key={g.id ?? "manual"}>
+              <h2 className="mb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                {g.name} · {g.items.length}
+              </h2>
+              <ul className="divide-y rounded-md border">
+                {g.items.map((s) => (
+                  <li
+                    key={s.id}
+                    onClick={() => setActive(s.id)}
+                    className={cn(
+                      "flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-accent/50",
+                      s.id === activeServerId && "bg-accent",
+                    )}
+                  >
+                    <input type="radio" readOnly checked={s.id === activeServerId} aria-label={`Use ${s.name}`} />
+                    <span className="flex-1 truncate text-sm">{s.name}</span>
+                    <Badge variant="secondary">{s.protocol}</Badge>
+                    <span className="w-48 truncate text-right font-mono text-xs text-muted-foreground">
+                      {String(s.outbound.server)}:{String(s.outbound.server_port)}
+                    </span>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      aria-label={`Delete ${s.name}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        removeServer(s.id);
+                      }}
+                    >
+                      <Trash2 />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </section>
           ))}
-          {shown.length === 0 && <li className="px-3 py-2 text-sm text-muted-foreground">No matches.</li>}
-        </ul>
+          {shown.length === 0 && <p className="text-sm text-muted-foreground">No matches.</p>}
+        </div>
       )}
     </div>
   );

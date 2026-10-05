@@ -7,6 +7,7 @@ import { start, stop } from "./core/singbox";
 import { SECRET, waitForVersion } from "./core/clash";
 import { useStore } from "./core/store";
 import { ServersPage } from "./pages/Servers";
+import { SubscriptionsPage } from "./pages/Subscriptions";
 
 const PAGES: [string, LucideIcon][] = [
   ["Servers", Server],
@@ -85,6 +86,8 @@ export default function App() {
         <h1 className="mb-4 text-xl font-semibold">{page}</h1>
         {!loaded ? null : page === "Servers" ? (
           <ServersPage />
+        ) : page === "Subscriptions" ? (
+          <SubscriptionsPage />
         ) : (
           <p className="text-sm text-muted-foreground">Coming in a later phase.</p>
         )}

@@ -2,7 +2,9 @@ import { create } from "zustand";
 import { z } from "zod";
 import { appDataDir, join } from "@tauri-apps/api/path";
 import { exists, mkdir, readTextFile, rename, writeTextFile } from "@tauri-apps/plugin-fs";
+import { fetch } from "@tauri-apps/plugin-http";
 import { parseLinks, PROTOCOLS } from "./links";
+import { mergeServers } from "./merge";
 
 const ServerSchema = z.object({
   id: z.string(),
@@ -13,10 +15,23 @@ const ServerSchema = z.object({
   subscriptionId: z.string().optional(),
   latency: z.number().optional(),
 });
-// Persisted shape; later phases add subscriptions, proxies, rules, settings.
-const DataSchema = z.object({ servers: z.array(ServerSchema).default([]) });
+// Server membership lives on server.subscriptionId only (no serverIds list to keep in sync).
+const SubscriptionSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  url: z.string(),
+  lastUpdated: z.number().optional(),
+  lastError: z.string().optional(),
+  autoRefreshHours: z.number().default(0), // 0 = manual only
+});
+// Persisted shape; later phases add proxies, rules, settings.
+const DataSchema = z.object({
+  servers: z.array(ServerSchema).default([]),
+  subscriptions: z.array(SubscriptionSchema).default([]),
+});
 
 export type Server = z.infer<typeof ServerSchema>;
+export type Subscription = z.infer<typeof SubscriptionSchema>;
 type Data = z.infer<typeof DataSchema>;
 
 interface Store extends Data {
@@ -24,19 +39,30 @@ interface Store extends Data {
   error?: string;
   /** In-memory only: the server Start uses until proxies exist (phase 4). */
   activeServerId?: string;
+  /** Subscription ids currently being fetched. */
+  refreshing: string[];
   load(): Promise<void>;
+  addSubscription(url: string, name: string, autoRefreshHours: number): Promise<void>;
+  refreshSubscription(id: string): Promise<void>;
+  updateSubscription(id: string, patch: Partial<Pick<Subscription, "name" | "url" | "autoRefreshHours">>): void;
+  removeSubscription(id: string): void;
   importLinks(text: string): { added: number; skipped: number; errors: string[] };
   removeServer(id: string): void;
   setActive(id: string): void;
 }
 
 const dataFile = async () => join(await appDataDir(), "state.json");
+let loadStarted = false;
 
 export const useStore = create<Store>()((set, get) => ({
   servers: [],
+  subscriptions: [],
+  refreshing: [],
   loaded: false,
 
   async load() {
+    if (loadStarted) return; // StrictMode runs effects twice in dev
+    loadStarted = true;
     const path = await dataFile();
     try {
       if (await exists(path)) set(DataSchema.parse(JSON.parse(await readTextFile(path))));
@@ -47,6 +73,48 @@ export const useStore = create<Store>()((set, get) => ({
       set({ error: `Saved data was invalid and was moved to ${backup}: ${e}` });
     }
     set({ loaded: true });
+    setInterval(autoRefresh, 60_000);
+    autoRefresh();
+  },
+
+  async addSubscription(url, name, autoRefreshHours) {
+    const id = crypto.randomUUID();
+    set((s) => ({ subscriptions: [...s.subscriptions, { id, url, name: name || new URL(url).hostname, autoRefreshHours }] }));
+    await get().refreshSubscription(id);
+  },
+
+  async refreshSubscription(id) {
+    const sub = get().subscriptions.find((s) => s.id === id);
+    if (!sub || get().refreshing.includes(id)) return;
+    lastTry.set(id, Date.now());
+    set((s) => ({ refreshing: [...s.refreshing, id] }));
+    const patch = (p: Partial<Subscription>) =>
+      set((s) => ({ subscriptions: s.subscriptions.map((x) => (x.id === id ? { ...x, ...p } : x)) }));
+    try {
+      // v2rayN UA: most panels then answer with a base64/plain link list rather than Clash YAML.
+      const res = await fetch(sub.url, { headers: { "User-Agent": "v2rayN/7.0" }, connectTimeout: 15_000 });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const { ok, errors } = parseLinks(await res.text());
+      // An empty/garbage response must not wipe the existing servers.
+      if (!ok.length) throw new Error(`no valid links in response${errors.length ? ` (${errors.length} unparseable)` : ""}`);
+      set((s) => ({ servers: [...s.servers.filter((x) => x.subscriptionId !== id), ...mergeServers(s.servers, ok, id)] }));
+      patch({ lastUpdated: Date.now(), lastError: errors.length ? `${errors.length} link(s) skipped` : undefined });
+    } catch (e) {
+      patch({ lastError: String(e) });
+    } finally {
+      set((s) => ({ refreshing: s.refreshing.filter((x) => x !== id) }));
+    }
+  },
+
+  updateSubscription(id, p) {
+    set((s) => ({ subscriptions: s.subscriptions.map((x) => (x.id === id ? { ...x, ...p } : x)) }));
+  },
+
+  removeSubscription(id) {
+    set((s) => ({
+      subscriptions: s.subscriptions.filter((x) => x.id !== id),
+      servers: s.servers.filter((x) => x.subscriptionId !== id),
+    }));
   },
 
   importLinks(text) {
@@ -66,16 +134,27 @@ export const useStore = create<Store>()((set, get) => ({
   },
 }));
 
+// Failed refreshes don't set lastUpdated, so remember attempts to avoid retrying every minute.
+const lastTry = new Map<string, number>();
+function autoRefresh() {
+  const { subscriptions, refreshSubscription } = useStore.getState();
+  for (const s of subscriptions) {
+    const last = Math.max(s.lastUpdated ?? 0, lastTry.get(s.id) ?? 0);
+    if (s.autoRefreshHours > 0 && Date.now() - last > s.autoRefreshHours * 3_600_000) refreshSubscription(s.id);
+  }
+}
+
 // Persist data on change (debounced). Write-then-rename so a crash never leaves a half-written file.
 let timer: ReturnType<typeof setTimeout> | undefined;
 useStore.subscribe((s, prev) => {
-  if (!s.loaded || s.servers === prev.servers) return;
+  if (!s.loaded || (s.servers === prev.servers && s.subscriptions === prev.subscriptions)) return;
   clearTimeout(timer);
   timer = setTimeout(async () => {
     try {
       const path = await dataFile();
       await mkdir(await appDataDir(), { recursive: true });
-      const data: Data = { servers: useStore.getState().servers };
+      const { servers, subscriptions } = useStore.getState();
+      const data: Data = { servers, subscriptions };
       await writeTextFile(`${path}.tmp`, JSON.stringify(data, null, 2));
       await rename(`${path}.tmp`, path);
     } catch (e) {
