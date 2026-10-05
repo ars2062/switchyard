@@ -7,7 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { delay } from "./clash";
 import { serverTag } from "./config";
 import { parseLinks, PROTOCOLS } from "./links";
-import { mergeServers } from "./merge";
+import { mergeServers, parseUserinfo } from "./merge";
 
 const ServerSchema = z.object({
   id: z.string(),
@@ -25,6 +25,8 @@ const SubscriptionSchema = z.object({
   url: z.string(),
   lastUpdated: z.number().optional(),
   lastError: z.string().optional(),
+  // From the provider's subscription-userinfo header. Bytes; total 0 = unlimited; expire = unix seconds.
+  usage: z.object({ used: z.number(), total: z.number(), expire: z.number().optional() }).optional(),
   autoRefreshHours: z.number().default(0), // 0 = manual only
 });
 const ProxySchema = z.object({
@@ -146,7 +148,11 @@ export const useStore = create<Store>()((set, get) => ({
       // An empty/garbage response must not wipe the existing servers.
       if (!ok.length) throw new Error(`no valid links in response${errors.length ? ` (${errors.length} unparseable)` : ""}`);
       set((s) => ({ servers: [...s.servers.filter((x) => x.subscriptionId !== id), ...mergeServers(s.servers, ok, id)] }));
-      patch({ lastUpdated: Date.now(), lastError: errors.length ? `${errors.length} link(s) skipped` : undefined });
+      patch({
+        lastUpdated: Date.now(),
+        lastError: errors.length ? `${errors.length} link(s) skipped` : undefined,
+        usage: parseUserinfo(res.headers.get("subscription-userinfo")),
+      });
     } catch (e) {
       patch({ lastError: String(e) });
     } finally {

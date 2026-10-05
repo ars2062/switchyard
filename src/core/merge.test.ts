@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { parseLinks } from "./links";
-import { mergeServers } from "./merge";
+import { mergeServers, parseUserinfo } from "./merge";
 import type { Server } from "./store";
 
 const parse = (...links: string[]) => parseLinks(links.join("\n")).ok;
@@ -26,4 +26,11 @@ it("exact raw match wins over an earlier same-name entry", () => {
   const merged = mergeServers(old, parse("trojan://p@y.com:443#Same", "trojan://p@x.com:443#Same"), "s");
   expect(merged[1].id).toBe("x");
   expect(merged[0].id).not.toBe("x");
+});
+
+it("parses subscription-userinfo", () => {
+  expect(parseUserinfo("upload=1000; download=9000;total=900000;expire=1700000000")).toEqual({ used: 10000, total: 900000, expire: 1700000000 });
+  expect(parseUserinfo("upload=0; download=5; total=0; expire=0")).toEqual({ used: 5, total: 0, expire: undefined });
+  expect(parseUserinfo(null)).toBeUndefined();
+  expect(parseUserinfo("garbage")).toBeUndefined();
 });

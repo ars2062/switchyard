@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { fmtUsage } from "@/lib/format";
 import { useStore } from "@/core/store";
 
 export function ServersPage() {
@@ -93,6 +94,7 @@ export function ServersPage() {
             <section key={g.id ?? "manual"}>
               <h2 className="mb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
                 {g.name} · {g.items.length}
+                {"usage" in g && g.usage && <span className="ml-2 normal-case">{fmtUsage(g.usage)}</span>}
               </h2>
               <ul className="divide-y rounded-md border">
                 {g.items.map((s) => (

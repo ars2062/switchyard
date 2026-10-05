@@ -26,3 +26,12 @@ export function mergeServers(old: Server[], fresh: (ParsedLink & { raw: string }
     };
   });
 }
+
+/** Parses the `subscription-userinfo` header: "upload=1; download=2; total=3; expire=1700000000" (bytes, unix secs). */
+export function parseUserinfo(header: string | null) {
+  if (!header) return undefined;
+  const f = Object.fromEntries(header.split(";").map((kv) => kv.split("=").map((x) => x.trim())));
+  const num = (k: string) => Number(f[k]) || 0;
+  if (!("total" in f) && !("download" in f)) return undefined;
+  return { used: num("upload") + num("download"), total: num("total"), expire: num("expire") || undefined };
+}

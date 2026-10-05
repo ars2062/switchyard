@@ -3,6 +3,8 @@ import { Plus, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { fmtUsage } from "@/lib/format";
+import type { Subscription } from "@/core/store";
 import { useStore } from "@/core/store";
 
 export function SubscriptionsPage() {
@@ -65,6 +67,7 @@ export function SubscriptionsPage() {
                   <p className="px-1 text-xs text-muted-foreground">
                     {count} server(s) · {s.lastUpdated ? `updated ${new Date(s.lastUpdated).toLocaleString()}` : "never updated"}
                   </p>
+                  {s.usage && <UsageBar usage={s.usage} />}
                   {s.lastError && <p className="px-1 text-xs break-all text-destructive">{s.lastError}</p>}
                 </div>
                 <label className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -95,6 +98,20 @@ export function SubscriptionsPage() {
             );
           })}
         </ul>
+      )}
+    </div>
+  );
+}
+
+function UsageBar({ usage }: { usage: NonNullable<Subscription["usage"]> }) {
+  const pct = usage.total ? Math.min(100, (usage.used / usage.total) * 100) : 0;
+  return (
+    <div className="space-y-0.5 px-1">
+      <p className="text-xs">{fmtUsage(usage)}</p>
+      {usage.total > 0 && (
+        <div className="h-1 w-48 overflow-hidden rounded-full bg-muted">
+          <div className={cn("h-full", pct > 90 ? "bg-destructive" : "bg-primary")} style={{ width: `${pct}%` }} />
+        </div>
       )}
     </div>
   );
