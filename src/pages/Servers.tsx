@@ -1,0 +1,104 @@
+import { useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
+import { useStore } from "@/core/store";
+
+export function ServersPage() {
+  const { servers, activeServerId, importLinks, removeServer, setActive } = useStore();
+  const [query, setQuery] = useState("");
+  const [paste, setPaste] = useState<string | null>(null);
+  const [result, setResult] = useState<ReturnType<typeof importLinks> | null>(null);
+
+  const q = query.toLowerCase();
+  const shown = servers.filter((s) => `${s.name} ${s.protocol} ${s.outbound.server}`.toLowerCase().includes(q));
+
+  function onImport() {
+    const r = importLinks(paste ?? "");
+    setResult(r);
+    if (!r.errors.length) setPaste(null);
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex gap-2">
+        <Input placeholder="Search servers…" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <Button onClick={() => setPaste(paste === null ? "" : null)}>
+          <Plus /> Import links
+        </Button>
+      </div>
+
+      {paste !== null && (
+        <div className="space-y-2 rounded-md border p-3">
+          <Textarea
+            autoFocus
+            rows={6}
+            className="font-mono text-xs"
+            placeholder="Paste vless:// vmess:// trojan:// ss:// hy2:// links, one per line (or a base64 blob)"
+            value={paste}
+            onChange={(e) => setPaste(e.target.value)}
+          />
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setPaste(null)}>
+              Cancel
+            </Button>
+            <Button onClick={onImport} disabled={!paste.trim()}>
+              Import
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {result && (
+        <div className="space-y-1 text-sm">
+          <p>
+            Added {result.added}
+            {result.skipped ? `, skipped ${result.skipped} duplicate(s)` : ""}
+            {result.errors.length ? `, ${result.errors.length} failed:` : "."}
+          </p>
+          {result.errors.map((e) => (
+            <p key={e} className="font-mono text-xs break-all text-destructive">
+              {e}
+            </p>
+          ))}
+        </div>
+      )}
+
+      {servers.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No servers yet. Import some share links to get started.</p>
+      ) : (
+        <ul className="divide-y rounded-md border">
+          {shown.map((s) => (
+            <li
+              key={s.id}
+              onClick={() => setActive(s.id)}
+              className={cn("flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-accent/50", s.id === activeServerId && "bg-accent")}
+            >
+              <input type="radio" readOnly checked={s.id === activeServerId} aria-label={`Use ${s.name}`} />
+              <span className="flex-1 truncate text-sm">{s.name}</span>
+              <Badge variant="secondary">{s.protocol}</Badge>
+              <span className="w-48 truncate text-right font-mono text-xs text-muted-foreground">
+                {String(s.outbound.server)}:{String(s.outbound.server_port)}
+              </span>
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label={`Delete ${s.name}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  removeServer(s.id);
+                }}
+              >
+                <Trash2 />
+              </Button>
+            </li>
+          ))}
+          {shown.length === 0 && <li className="px-3 py-2 text-sm text-muted-foreground">No matches.</li>}
+        </ul>
+      )}
+    </div>
+  );
+}

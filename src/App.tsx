@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Cable, FileText, Globe, Network, Rss, Server, Settings, Split, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { buildConfig, MIXED_PORT } from "./core/config";
 import { start, stop } from "./core/singbox";
 import { SECRET, waitForVersion } from "./core/clash";
+import { useStore } from "./core/store";
+import { ServersPage } from "./pages/Servers";
 
 const PAGES: [string, LucideIcon][] = [
   ["Servers", Server],
@@ -16,22 +18,24 @@ const PAGES: [string, LucideIcon][] = [
   ["Settings", Settings],
 ];
 
-// Phase 1 test outbound; "direct" works out of the box. Replaced by real servers in phase 2.
-const DEFAULT_OUTBOUND = `{ "type": "direct" }`;
-
 export default function App() {
   const [page, setPage] = useState("Servers");
-  const [outbound, setOutbound] = useState(DEFAULT_OUTBOUND);
+  const { loaded, error, load, servers, activeServerId } = useStore();
+  const active = servers.find((s) => s.id === activeServerId);
   const [status, setStatus] = useState<{ running: boolean; text: string }>({ running: false, text: "stopped" });
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   async function onStart() {
     try {
       setStatus({ running: false, text: "starting…" });
-      await start(buildConfig(JSON.parse(outbound), SECRET), (code) =>
+      await start(buildConfig(active?.outbound ?? { type: "direct" }, SECRET), (code) =>
         setStatus({ running: false, text: `exited (code ${code})` }),
       );
       const { version } = await waitForVersion();
-      setStatus({ running: true, text: `sing-box ${version} · 127.0.0.1:${MIXED_PORT}` });
+      setStatus({ running: true, text: `sing-box ${version} · 127.0.0.1:${MIXED_PORT} → ${active?.name ?? "direct"}` });
     } catch (e) {
       setStatus({ running: false, text: `error: ${e}` });
     }
@@ -73,17 +77,14 @@ export default function App() {
         </div>
       </aside>
       <main className="flex-1 overflow-auto p-6">
+        {error && (
+          <div role="alert" className="mb-4 rounded-md border border-destructive/50 p-3 text-sm text-destructive">
+            {error}
+          </div>
+        )}
         <h1 className="mb-4 text-xl font-semibold">{page}</h1>
-        {page === "Servers" ? (
-          <label className="block space-y-2 text-sm">
-            <span>Test outbound (sing-box JSON)</span>
-            <textarea
-              rows={10}
-              value={outbound}
-              onChange={(e) => setOutbound(e.target.value)}
-              className="w-full rounded-md border bg-background p-2 font-mono text-xs"
-            />
-          </label>
+        {!loaded ? null : page === "Servers" ? (
+          <ServersPage />
         ) : (
           <p className="text-sm text-muted-foreground">Coming in a later phase.</p>
         )}

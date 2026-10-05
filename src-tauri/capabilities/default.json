@@ -11,6 +11,7 @@
       "identifier": "shell:allow-spawn",
       "allow": [{ "name": "binaries/sing-box", "sidecar": true, "args": ["run", "-c", "config.json"] }]
     },
+    "fs:allow-appdata-read-recursive",
     "fs:allow-appdata-write-recursive"
   ]
 }
