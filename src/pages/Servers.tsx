@@ -7,16 +7,27 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { fmtUsage } from "@/lib/format";
 import { useStore } from "@/core/store";
+import { DEFAULT_FILTER, filterServers, type ServerFilter } from "@/core/filter";
+import { PROTOCOLS } from "@/core/links";
 
 export function ServersPage() {
   const { servers, subscriptions, testing, core, importLinks, removeServer, testLatency, createProxy } = useStore();
   const [created, setCreated] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
+  const [filter, setFilterState] = useState<ServerFilter>(loadFilter);
+  const setFilter = (patch: Partial<ServerFilter>) => {
+    const next = { ...filter, ...patch };
+    setFilterState(next);
+    try {
+      localStorage.setItem(FILTER_KEY, JSON.stringify(next));
+    } catch {
+      /* storage unavailable: filter just isn't remembered */
+    }
+  };
+  const filtered = JSON.stringify({ ...filter, query: "" }) !== JSON.stringify({ ...DEFAULT_FILTER, query: "" });
   const [paste, setPaste] = useState<string | null>(null);
   const [result, setResult] = useState<ReturnType<typeof importLinks> | null>(null);
 
-  const q = query.toLowerCase();
-  const shown = servers.filter((s) => `${s.name} ${s.protocol} ${s.outbound.server}`.toLowerCase().includes(q));
+  const shown = filterServers(servers, filter);
   const groups = [{ id: undefined as string | undefined, name: "Manual" }, ...subscriptions]
     .map((g) => ({ ...g, items: shown.filter((s) => s.subscriptionId === g.id) }))
     .filter((g) => g.items.length);
@@ -36,7 +47,7 @@ export function ServersPage() {
   return (
     <div className="space-y-4">
       <div className="flex gap-2">
-        <Input placeholder="Search servers…" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <Input placeholder="Search servers…" value={filter.query} onChange={(e) => setFilter({ query: e.target.value })} />
         <Button
           variant="outline"
           disabled={!core.running || !shown.length}
@@ -48,6 +59,51 @@ export function ServersPage() {
         <Button onClick={() => setPaste(paste === null ? "" : null)}>
           <Plus /> Import links
         </Button>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <FilterSelect label="Group" value={filter.group} onChange={(group) => setFilter({ group })}>
+          <option value="all">All groups</option>
+          <option value="manual">Manual</option>
+          {subscriptions.map((sub) => (
+            <option key={sub.id} value={sub.id}>
+              {sub.name}
+            </option>
+          ))}
+        </FilterSelect>
+        <FilterSelect
+          label="Protocol"
+          value={filter.protocol}
+          onChange={(protocol) => setFilter({ protocol: protocol as ServerFilter["protocol"] })}
+        >
+          <option value="all">All protocols</option>
+          {PROTOCOLS.map((p) => (
+            <option key={p} value={p}>
+              {p}
+            </option>
+          ))}
+        </FilterSelect>
+        <FilterSelect label="Status" value={filter.status} onChange={(status) => setFilter({ status: status as ServerFilter["status"] })}>
+          <option value="all">Any status</option>
+          <option value="ok">Reachable</option>
+          <option value="untested">Untested</option>
+          <option value="timeout">Timed out</option>
+        </FilterSelect>
+        <FilterSelect label="Sort" value={filter.sort} onChange={(sort) => setFilter({ sort: sort as ServerFilter["sort"] })}>
+          <option value="default">Original order</option>
+          <option value="latency">Fastest first</option>
+          <option value="name">Name</option>
+        </FilterSelect>
+        {(filtered || filter.query) && (
+          <>
+            <span className="text-muted-foreground">
+              {shown.length} of {servers.length}
+            </span>
+            <Button size="sm" variant="ghost" className="h-7" onClick={() => setFilter(DEFAULT_FILTER)}>
+              Reset
+            </Button>
+          </>
+        )}
       </div>
 
       {paste !== null && (
@@ -136,4 +192,37 @@ function Latency({ ms, busy }: { ms?: number; busy: boolean }) {
             ? "text-yellow-600"
             : "text-orange-600";
   return <span className={cn("w-16 text-right font-mono text-xs tabular-nums", color)}>{text}</span>;
+}
+
+const FILTER_KEY = "servers-filter";
+
+function loadFilter(): ServerFilter {
+  try {
+    return { ...DEFAULT_FILTER, ...JSON.parse(localStorage.getItem(FILTER_KEY) ?? "{}"), query: "" };
+  } catch {
+    return DEFAULT_FILTER;
+  }
+}
+
+function FilterSelect({
+  label,
+  value,
+  onChange,
+  children,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <select
+      aria-label={label}
+      className={cn("h-7 rounded-md border bg-background px-2", value !== "all" && value !== "default" && "border-primary")}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+    >
+      {children}
+    </select>
+  );
 }
