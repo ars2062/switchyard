@@ -4,6 +4,9 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useStore } from "./core/store";
 import { restartCore, startRunner } from "./core/runner";
+import { startLive } from "./core/live";
+import { startTray } from "./core/tray";
+import { ConnectionsPage } from "./pages/Connections";
 import { ProxiesPage } from "./pages/Proxies";
 import { RulesPage } from "./pages/Rules";
 import { ServersPage } from "./pages/Servers";
@@ -25,7 +28,12 @@ export default function App() {
   const active = proxies.filter((p) => p.enabled).length;
 
   useEffect(() => {
-    load().then(startRunner);
+    load()
+      .then(startRunner) // picks the Clash API port, which the live feed needs
+      .then(() => {
+        startLive();
+        startTray().catch((e) => console.error("tray unavailable", e));
+      });
   }, [load]);
 
   return (
@@ -80,6 +88,8 @@ export default function App() {
           <ProxiesPage />
         ) : page === "Rules" ? (
           <RulesPage />
+        ) : page === "Connections" ? (
+          <ConnectionsPage />
         ) : (
           <p className="text-sm text-muted-foreground">Coming in a later phase.</p>
         )}

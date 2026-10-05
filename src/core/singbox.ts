@@ -1,11 +1,11 @@
-import { Child, Command } from "@tauri-apps/plugin-shell";
+import { Command, type Child } from "@tauri-apps/plugin-shell";
 import { appDataDir, join } from "@tauri-apps/api/path";
 import { mkdir, rename, writeTextFile } from "@tauri-apps/plugin-fs";
 
 const BIN = "binaries/sing-box";
-// The pid survives webview reloads (dev HMR), so a reload can still kill the old process.
-const PID_KEY = "singbox-pid";
+const RUN_ARGS = ["run", "-c", "config.json", "--disable-color"];
 
+let child: Child | null = null;
 let exited: Promise<void> | null = null;
 let stopping = false;
 
@@ -23,7 +23,7 @@ export async function applyConfig(json: string, onCrash: (msg: string) => void) 
   await rename(await join(cwd, "config.next.json"), await join(cwd, "config.json"));
 
   await stop();
-  const cmd = Command.sidecar(BIN, ["run", "-c", "config.json", "--disable-color"], { cwd });
+  const cmd = Command.sidecar(BIN, RUN_ARGS, { cwd });
   const tail: string[] = [];
   const onLine = (line: string) => {
     console.log("[sing-box]", line);
@@ -35,22 +35,27 @@ export async function applyConfig(json: string, onCrash: (msg: string) => void) 
   let done!: () => void;
   exited = new Promise((r) => (done = r));
   cmd.on("close", ({ code }) => {
-    sessionStorage.removeItem(PID_KEY);
+    child = null;
     done();
     if (!stopping) onCrash(`sing-box exited (code ${code})\n${tail.join("\n")}`);
   });
-  const child = await cmd.spawn();
-  sessionStorage.setItem(PID_KEY, String(child.pid));
+  child = await cmd.spawn();
+}
+
+/**
+ * Kills a sing-box left over from a previous run (app crashed/killed, or a dev webview reload): it would
+ * hold our ports. Matches our exact command line, which nothing else uses.
+ */
+export async function killStale() {
+  const out = await Command.create("pkill-singbox", ["-f", `sing-box ${RUN_ARGS.join(" ")}`]).execute();
+  if (out.code === 0) await new Promise((r) => setTimeout(r, 500)); // something was killed: let it release ports
 }
 
 export async function stop() {
-  const pid = Number(sessionStorage.getItem(PID_KEY));
-  if (!pid) return;
+  if (!child) return;
   stopping = true;
-  await new Child(pid).kill().catch(() => {});
-  // Wait for the exit so the ports are released before the next start. After a webview reload we
-  // don't have the close event any more, so just give it a moment.
-  await (exited ?? new Promise((r) => setTimeout(r, 300)));
-  exited = null;
+  await child.kill().catch(() => {});
+  await exited; // ports are released once it has exited
+  child = exited = null;
   stopping = false;
 }

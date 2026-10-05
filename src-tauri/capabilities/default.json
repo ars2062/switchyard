@@ -7,6 +7,11 @@
   ],
   "permissions": [
     "core:default",
+    "core:app:allow-default-window-icon",
+    "core:window:allow-hide",
+    "core:window:allow-show",
+    "core:window:allow-set-focus",
+    "core:window:allow-destroy",
     "opener:default",
     "shell:allow-kill",
     {
@@ -25,7 +30,8 @@
         { "name": "binaries/sing-box", "sidecar": true, "args": ["check", "-c", "config.next.json", "--disable-color"] },
         { "name": "osascript", "cmd": "osascript", "args": ["-l", "JavaScript", "list-apps.js"] },
         { "name": "ps-mac", "cmd": "ps", "args": ["-axo", "comm="] },
-        { "name": "ps-linux", "cmd": "ps", "args": ["-eo", "args="] }
+        { "name": "ps-linux", "cmd": "ps", "args": ["-eo", "args="] },
+        { "name": "pkill-singbox", "cmd": "pkill", "args": ["-f", "sing-box run -c config.json --disable-color"] }
       ]
     },
     {

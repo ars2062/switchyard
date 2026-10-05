@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { clash, SECRET, waitForVersion } from "./clash";
 import { buildConfig } from "./config";
 import { ensureRuleSets } from "./rulesets";
-import { applyConfig } from "./singbox";
+import { applyConfig, killStale } from "./singbox";
 import { useStore } from "./store";
 
 // Keeps sing-box running with a config derived from the store; re-applies when the derived JSON changes.
@@ -10,14 +10,18 @@ let applied = "";
 let timer: ReturnType<typeof setTimeout> | undefined;
 let busy = false;
 let again = false;
-let started = false;
+let starting: Promise<void> | null = null;
 let retriedViaProxy = false;
 
 const setCore = (core: ReturnType<typeof useStore.getState>["core"]) => useStore.setState({ core });
 
-export async function startRunner() {
-  if (started) return; // StrictMode runs effects twice in dev
-  started = true;
+/** Resolves once the Clash API port is chosen. Shared promise: StrictMode runs effects twice in dev. */
+export function startRunner() {
+  return (starting ??= init());
+}
+
+async function init() {
+  await killStale().catch((e) => console.error("stale sing-box cleanup failed", e));
   while (!(await invoke<boolean>("port_free", { port: clash.port }))) clash.port++;
   schedule();
   useStore.subscribe((s, p) => {

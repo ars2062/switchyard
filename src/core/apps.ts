@@ -102,6 +102,12 @@ export function parseDesktopEntry(text: string) {
   return exe ? { name: f.Name, exe, icon: f.Icon as string | undefined } : null;
 }
 
+/** Executable path -> rule condition: the whole bundle for macOS .app processes (covers helpers), else the process name. */
+export function conditionForPath(path: string): Condition {
+  const bundle = isMac ? path.match(/^(.*?\.app)\//)?.[1] : undefined;
+  return bundle ? { kind: "process_path", value: bundle } : { kind: "process_name", value: basename(path) };
+}
+
 /** Running executables. Processes inside a macOS .app collapse to the bundle (matched by bundle path). */
 export async function listProcesses(): Promise<PickItem[]> {
   const out = isMac
@@ -112,11 +118,9 @@ export async function listProcesses(): Promise<PickItem[]> {
     // macOS `comm` is the full path and may contain spaces; Linux `args` is the command line.
     const path = isMac ? raw.trim() : raw.trim().split(/\s+/)[0];
     if (!path.startsWith("/") || /^\/(System|usr\/libexec|usr\/sbin|sbin)\//.test(path)) continue;
-    const bundle = isMac ? path.match(/^(.*?\.app)\//)?.[1] : undefined;
-    const item: PickItem = bundle
-      ? { key: bundle, label: basename(bundle).slice(0, -4), detail: bundle, condition: { kind: "process_path", value: bundle } }
-      : { key: path, label: basename(path), detail: path, condition: { kind: "process_name", value: basename(path) } };
-    items.set(item.key, item);
+    const condition = conditionForPath(path);
+    const label = condition.kind === "process_path" ? basename(condition.value).slice(0, -4) : condition.value;
+    items.set(condition.value, { key: condition.value, label, detail: condition.kind === "process_path" ? condition.value : path, condition });
   }
   return [...items.values()].sort(byLabel);
 }

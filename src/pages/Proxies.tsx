@@ -6,10 +6,14 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { useStore, type Proxy } from "@/core/store";
+import { proxyTag } from "@/core/config";
+import { useLive } from "@/core/live";
+import { fmtSpeed } from "@/lib/format";
 
 export function ProxiesPage() {
   const { proxies, servers, updateProxy, removeProxy } = useStore();
   const [copied, setCopied] = useState<string | null>(null);
+  const speed = useLive((s) => s.speed);
 
   async function copy(id: string, port: number) {
     await navigator.clipboard.writeText(`127.0.0.1:${port}`);
@@ -51,6 +55,10 @@ export function ProxiesPage() {
                 </option>
               ))}
             </select>
+            <span className="w-24 text-right font-mono text-xs leading-tight text-muted-foreground tabular-nums">
+              ↑ {fmtSpeed(speed[proxyTag(p.id)]?.up ?? 0)}
+              <br />↓ {fmtSpeed(speed[proxyTag(p.id)]?.down ?? 0)}
+            </span>
             <Button size="icon" variant="ghost" aria-label="Delete proxy" onClick={() => removeProxy(p.id)}>
               <Trash2 />
             </Button>

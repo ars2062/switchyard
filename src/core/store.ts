@@ -107,7 +107,7 @@ interface Store extends Data {
 }
 
 const dataFile = async () => join(await appDataDir(), "state.json");
-let loadStarted = false;
+let loading: Promise<void> | null = null;
 
 export const useStore = create<Store>()((set, get) => ({
   servers: [],
@@ -121,21 +121,8 @@ export const useStore = create<Store>()((set, get) => ({
   refreshing: [],
   loaded: false,
 
-  async load() {
-    if (loadStarted) return; // StrictMode runs effects twice in dev
-    loadStarted = true;
-    const path = await dataFile();
-    try {
-      if (await exists(path)) set(DataSchema.parse(JSON.parse(await readTextFile(path))));
-    } catch (e) {
-      // Never overwrite a file we couldn't read: move it aside so the data survives.
-      const backup = `${path}.broken-${Date.now()}`;
-      await rename(path, backup).catch(() => {});
-      set({ error: `Saved data was invalid and was moved to ${backup}: ${e}` });
-    }
-    set({ loaded: true });
-    setInterval(autoRefresh, 60_000);
-    autoRefresh();
+  load() {
+    return (loading ??= loadData()); // StrictMode runs effects twice in dev; share one load
   },
 
   async addSubscription(url, name, autoRefreshHours) {
@@ -292,3 +279,19 @@ useStore.subscribe((s, prev) => {
     }
   }, 300);
 });
+
+async function loadData() {
+  const set = useStore.setState;
+  const path = await dataFile();
+  try {
+    if (await exists(path)) set(DataSchema.parse(JSON.parse(await readTextFile(path))));
+  } catch (e) {
+    // Never overwrite a file we couldn't read: move it aside so the data survives.
+    const backup = `${path}.broken-${Date.now()}`;
+    await rename(path, backup).catch(() => {});
+    set({ error: `Saved data was invalid and was moved to ${backup}: ${e}` });
+  }
+  set({ loaded: true });
+  setInterval(autoRefresh, 60_000);
+  autoRefresh();
+}
