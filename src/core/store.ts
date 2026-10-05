@@ -60,6 +60,9 @@ const RuleSchema = z.object({
 });
 const SettingsSchema = z.object({
   logLevel: z.enum(["trace", "debug", "info", "warn", "error"]).default("warn"),
+  tunEnabled: z.boolean().default(false),
+  tunServerId: z.string().optional(), // TUN traffic no rule matched goes here; unset = direct
+  tunRuleIds: z.array(z.string()).default([]),
 });
 // Persisted shape; later phases add rules and more settings.
 const DataSchema = z.object({
@@ -67,7 +70,7 @@ const DataSchema = z.object({
   subscriptions: z.array(SubscriptionSchema).default([]),
   proxies: z.array(ProxySchema).default([]),
   rules: z.array(RuleSchema).default([]), // order matters: first match wins
-  settings: SettingsSchema.default({ logLevel: "warn" }),
+  settings: SettingsSchema.prefault({}),
 });
 
 export type Server = z.infer<typeof ServerSchema>;
@@ -82,7 +85,7 @@ interface Store extends Data {
   loaded: boolean;
   error?: string;
   /** sing-box state, in memory. `error` may be set while running (rejected config, old one kept). */
-  core: { running: boolean; version?: string; error?: string };
+  core: { running: boolean; version?: string; error?: string; tun?: boolean; tunStarting?: boolean };
   /** Rule-set downloads that failed on the last apply; affected rules are skipped. */
   ruleSetErrors: string[];
   /** Server ids with a latency test in flight. */
@@ -106,6 +109,8 @@ interface Store extends Data {
   removeRule(id: string): void;
   moveRule(from: number, to: number): void;
   toggleRuleProxy(ruleId: string, proxyId: string): void;
+  toggleRuleTun(ruleId: string): void;
+  updateSettings(patch: Partial<Settings>): void;
 }
 
 const dataFile = async () => join(await appDataDir(), "state.json");
@@ -116,7 +121,7 @@ export const useStore = create<Store>()((set, get) => ({
   subscriptions: [],
   proxies: [],
   rules: [],
-  settings: { logLevel: "warn" },
+  settings: SettingsSchema.parse({}),
   core: { running: false },
   testing: [],
   ruleSetErrors: [],
@@ -223,6 +228,7 @@ export const useStore = create<Store>()((set, get) => ({
     set((s) => ({
       rules: [...s.rules, { ...rule, id }],
       proxies: s.proxies.map((p) => ({ ...p, ruleSetIds: [...p.ruleSetIds, id] })),
+      settings: { ...s.settings, tunRuleIds: [...s.settings.tunRuleIds, id] },
     }));
   },
 
@@ -234,6 +240,7 @@ export const useStore = create<Store>()((set, get) => ({
     set((s) => ({
       rules: s.rules.filter((r) => r.id !== id),
       proxies: s.proxies.map((p) => ({ ...p, ruleSetIds: p.ruleSetIds.filter((x) => x !== id) })),
+      settings: { ...s.settings, tunRuleIds: s.settings.tunRuleIds.filter((x) => x !== id) },
     }));
   },
 
@@ -253,6 +260,15 @@ export const useStore = create<Store>()((set, get) => ({
           : { ...p, ruleSetIds: p.ruleSetIds.includes(ruleId) ? p.ruleSetIds.filter((x) => x !== ruleId) : [...p.ruleSetIds, ruleId] },
       ),
     }));
+  },
+
+  toggleRuleTun(ruleId) {
+    const ids = get().settings.tunRuleIds;
+    get().updateSettings({ tunRuleIds: ids.includes(ruleId) ? ids.filter((x) => x !== ruleId) : [...ids, ruleId] });
+  },
+
+  updateSettings(patch) {
+    set((s) => ({ settings: { ...s.settings, ...patch } }));
   },
 }));
 

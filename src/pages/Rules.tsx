@@ -67,7 +67,7 @@ export function RulesPage() {
       </div>
       <p className="text-xs text-muted-foreground">
         Checked top to bottom, first match wins; drag to reorder. A rule matches when any of its domain/IP/list conditions match
-        <b> and</b> any of its apps match. Unmatched traffic goes to the proxy's own server.
+        <b> and</b> any of its apps match. Unmatched traffic goes to the proxy's own server (for TUN: the server chosen in Settings).
       </p>
       {ruleSetErrors.map((e) => (
         <p key={e} className="text-xs break-all text-destructive">
@@ -116,7 +116,7 @@ export function RulesPage() {
 }
 
 function RuleCard({ rule, onGrip }: { rule: Rule; onGrip: () => void }) {
-  const { servers, proxies, updateRule, removeRule, toggleRuleProxy } = useStore();
+  const { servers, proxies, settings, updateRule, removeRule, toggleRuleProxy, toggleRuleTun } = useStore();
   const [kind, setKind] = useState<Condition["kind"]>("domain_suffix");
   const [value, setValue] = useState("");
   const [invalid, setInvalid] = useState(false);
@@ -229,26 +229,32 @@ function RuleCard({ rule, onGrip }: { rule: Rule; onGrip: () => void }) {
 
       <div className="flex flex-wrap items-center gap-1.5 pl-6 text-xs">
         <span className="text-muted-foreground">Applies to:</span>
-        {proxies.length === 0 && <span className="text-muted-foreground">no proxies yet</span>}
-        {proxies.map((p) => {
-          const on = p.ruleSetIds.includes(rule.id);
-          return (
-            <button
-              key={p.id}
-              aria-pressed={on}
-              onClick={() => toggleRuleProxy(rule.id, p.id)}
-              className={cn(
-                "rounded-full border px-2 py-0.5",
-                on ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent",
-              )}
-            >
-              {p.name}
-            </button>
-          );
-        })}
+        {proxies.map((p) => (
+          <Chip key={p.id} on={p.ruleSetIds.includes(rule.id)} onClick={() => toggleRuleProxy(rule.id, p.id)}>
+            {p.name}
+          </Chip>
+        ))}
+        <Chip on={settings.tunRuleIds.includes(rule.id)} onClick={() => toggleRuleTun(rule.id)}>
+          TUN
+        </Chip>
       </div>
 
       <AppPicker open={picking} onClose={() => setPicking(false)} onPick={addCondition} />
     </div>
+  );
+}
+
+function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      aria-pressed={on}
+      onClick={onClick}
+      className={cn(
+        "rounded-full border px-2 py-0.5",
+        on ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent",
+      )}
+    >
+      {children}
+    </button>
   );
 }

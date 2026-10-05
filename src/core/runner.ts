@@ -1,8 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
-import { clash, SECRET, waitForVersion } from "./clash";
+import { clash, clashFetch, SECRET, waitForVersion } from "./clash";
 import { buildConfig } from "./config";
 import { ensureRuleSets } from "./rulesets";
-import { applyConfig, killStale } from "./singbox";
+import { killStale, runUser, startTun, stopTun, swapConfig, tunLogTail } from "./singbox";
 import { useStore } from "./store";
 
 // Keeps sing-box running with a config derived from the store; re-applies when the derived JSON changes.
@@ -57,19 +57,48 @@ async function apply() {
       again = true; // the affected rules are skipped this round; retry after sing-box starts
     }
     const json = JSON.stringify(buildConfig(state, { secret: SECRET, clashPort: clash.port, ruleSetFiles: files }), null, 2);
-    if (json !== applied) {
-      await applyConfig(json, (msg) => {
+    if (json === applied) return;
+
+    try {
+      await swapConfig(json);
+    } catch (e) {
+      // Rejected by `sing-box check`: whatever is running keeps its previous config.
+      const { core } = useStore.getState();
+      setCore({ ...core, error: `Config rejected, ${core.running ? "previous config still running" : "sing-box not running"}:\n${e}` });
+      return;
+    }
+    applied = json;
+
+    if (state.settings.tunEnabled) {
+      const first = !tunActive;
+      if (first) {
+        setCore({ running: false, tunStarting: true });
+        try {
+          await startTun();
+        } catch (e) {
+          return disableTun(`TUN not started: ${e}`); // e.g. password dialog cancelled
+        }
+        tunActive = true;
+      } // otherwise the root supervisor hot-reloads config.json within ~1s
+      try {
+        // First start may sit behind a password prompt (pkexec on Linux returns before it's answered).
+        setCore({ running: true, version: (await waitForVersion(first ? 240 : 20)).version, tun: true });
+      } catch {
+        return disableTun(`TUN didn't start (prompt denied or sing-box failed):\n${await tunLogTail()}`);
+      }
+    } else {
+      if (tunActive) {
+        tunActive = false;
+        await stopTun(clash.port);
+      }
+      await runUser((msg) => {
         applied = ""; // next change (or Restart) retries
         setCore({ running: false, error: msg });
       });
-      applied = json;
-      const { version } = await waitForVersion();
-      setCore({ running: true, version });
+      setCore({ running: true, version: (await waitForVersion()).version });
     }
   } catch (e) {
-    // Rejected by `sing-box check`: the previous instance (if any) is still running untouched.
-    const { core } = useStore.getState();
-    setCore({ ...core, error: `Config rejected, ${core.running ? "previous config still running" : "sing-box not running"}:\n${e}` });
+    setCore({ running: false, error: String(e) });
   } finally {
     busy = false;
     if (again) {
@@ -78,3 +107,27 @@ async function apply() {
     }
   }
 }
+
+let tunActive = false;
+
+/** Turns TUN off (falls back to the unprivileged instance on the next apply) and reports why. */
+async function disableTun(reason: string) {
+  if (tunActive) await stopTun(clash.port);
+  tunActive = false;
+  applied = "";
+  useStore.getState().updateSettings({ tunEnabled: false });
+  setCore({ running: false, error: reason });
+}
+
+// The root instance isn't our child, so we can't get its exit event: poll it instead.
+// Two misses in a row, since the API blinks during a hot reload.
+let misses = 0;
+setInterval(async () => {
+  if (!tunActive || busy) return void (misses = 0);
+  const ok = await clashFetch("/version").then(
+    (r) => r.ok,
+    () => false,
+  );
+  misses = ok ? 0 : misses + 1;
+  if (misses >= 2) disableTun(`TUN stopped unexpectedly:\n${await tunLogTail()}`);
+}, 3000);

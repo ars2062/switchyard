@@ -33,7 +33,7 @@ export async function startTray() {
   };
   await rebuild();
   useStore.subscribe((s, p) => {
-    if (s.proxies === p.proxies && s.servers === p.servers) return;
+    if (s.proxies === p.proxies && s.servers === p.servers && s.settings.tunEnabled === p.settings.tunEnabled) return;
     clearTimeout(timer);
     timer = setTimeout(rebuild, 300);
   });
@@ -48,7 +48,7 @@ function serverChoices(servers: Server[], currentId: string) {
 
 async function buildMenu() {
   const win = getCurrentWindow();
-  const { proxies, servers, updateProxy } = useStore.getState();
+  const { proxies, servers, settings, updateProxy, updateSettings } = useStore.getState();
   const separator = () => PredefinedMenuItem.new({ item: "Separator" });
 
   const proxyMenus = await Promise.all(
@@ -80,6 +80,12 @@ async function buildMenu() {
       }),
       await separator(),
       ...(proxyMenus.length ? proxyMenus : [await MenuItem.new({ text: "No proxies yet", enabled: false })]),
+      await separator(),
+      await CheckMenuItem.new({
+        text: "TUN mode (all traffic)",
+        checked: settings.tunEnabled,
+        action: () => updateSettings({ tunEnabled: !useStore.getState().settings.tunEnabled }),
+      }),
       await separator(),
       // Destroying the last window exits the app; the shell plugin then kills sing-box.
       await MenuItem.new({ text: "Quit", action: () => win.destroy() }),

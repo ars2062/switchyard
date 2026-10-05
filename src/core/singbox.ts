@@ -1,6 +1,7 @@
 import { Command, type Child } from "@tauri-apps/plugin-shell";
 import { appDataDir, join } from "@tauri-apps/api/path";
-import { mkdir, rename, writeTextFile } from "@tauri-apps/plugin-fs";
+import { mkdir, readTextFile, rename, writeTextFile } from "@tauri-apps/plugin-fs";
+import { invoke } from "@tauri-apps/api/core";
 
 const BIN = "binaries/sing-box";
 const RUN_ARGS = ["run", "-c", "config.json", "--disable-color"];
@@ -10,18 +11,22 @@ let exited: Promise<void> | null = null;
 let stopping = false;
 
 /**
- * Validates `json` with `sing-box check`; on failure throws (the running instance is untouched).
- * On success swaps it in and restarts sing-box. Relative paths + cwd: the absolute path has a space on
- * macOS ("Application Support"), and fixed args keep the shell capability strict.
+ * Validates `json` with `sing-box check` (unprivileged, also for TUN configs) and swaps it in as config.json.
+ * Throws on rejection, leaving config.json and whatever runs on it untouched. Relative paths + cwd: the
+ * absolute path has a space on macOS ("Application Support"), and fixed args keep the shell capability strict.
  */
-export async function applyConfig(json: string, onCrash: (msg: string) => void) {
+export async function swapConfig(json: string) {
   const cwd = await appDataDir();
   await mkdir(cwd, { recursive: true });
   await writeTextFile(await join(cwd, "config.next.json"), json);
   const out = await Command.sidecar(BIN, ["check", "-c", "config.next.json", "--disable-color"], { cwd }).execute();
   if (out.code !== 0) throw new Error((out.stderr || out.stdout).trim());
   await rename(await join(cwd, "config.next.json"), await join(cwd, "config.json"));
+}
 
+/** (Re)starts the unprivileged sing-box on config.json. */
+export async function runUser(onCrash: (msg: string) => void) {
+  const cwd = await appDataDir();
   await stop();
   const cmd = Command.sidecar(BIN, RUN_ARGS, { cwd });
   const tail: string[] = [];
@@ -58,4 +63,22 @@ export async function stop() {
   await exited; // ports are released once it has exited
   child = exited = null;
   stopping = false;
+}
+
+/** Asks for the admin password and starts the root supervisor (src-tauri/src/tun.sh) on config.json. */
+export async function startTun() {
+  await stop(); // the root instance takes over the same ports
+  await invoke("start_tun");
+}
+
+/** Asks the root supervisor to stop, then waits until it has released `port` (the Clash API). */
+export async function stopTun(port: number) {
+  await writeTextFile(await join(await appDataDir(), "tun.stop"), "");
+  for (let i = 0; i < 20 && !(await invoke<boolean>("port_free", { port })); i++) await new Promise((r) => setTimeout(r, 250));
+}
+
+/** Last lines of the root instance's log, for error messages. */
+export async function tunLogTail(lines = 8) {
+  const text = await readTextFile(await join(await appDataDir(), "tun.log")).catch(() => "");
+  return text.trim().split("\n").slice(-lines).join("\n");
 }

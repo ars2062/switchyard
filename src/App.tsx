@@ -7,6 +7,7 @@ import { restartCore, startRunner } from "./core/runner";
 import { startLive } from "./core/live";
 import { startTray } from "./core/tray";
 import { ConnectionsPage } from "./pages/Connections";
+import { SettingsPage } from "./pages/Settings";
 import { ProxiesPage } from "./pages/Proxies";
 import { RulesPage } from "./pages/Rules";
 import { ServersPage } from "./pages/Servers";
@@ -24,7 +25,7 @@ const PAGES: [string, LucideIcon][] = [
 
 export default function App() {
   const [page, setPage] = useState("Servers");
-  const { loaded, error, load, core, proxies } = useStore();
+  const { loaded, error, load, core, proxies, settings, updateSettings } = useStore();
   const active = proxies.filter((p) => p.enabled).length;
 
   useEffect(() => {
@@ -59,8 +60,26 @@ export default function App() {
         <div className="mt-auto space-y-2 px-2 text-xs">
           <div className="flex items-center gap-2" role="status">
             <span className={cn("size-2 shrink-0 rounded-full", core.running ? "bg-green-500" : "bg-destructive")} />
-            <span>{core.running ? `sing-box ${core.version} · ${active} proxy(s) on` : "sing-box stopped"}</span>
+            <span>
+              {core.tunStarting
+                ? "Starting TUN…"
+                : core.running
+                  ? `sing-box ${core.version} · ${active} proxy(s) on${core.tun ? " · TUN" : ""}`
+                  : "sing-box stopped"}
+            </span>
           </div>
+          {settings.tunEnabled && (core.tun || core.tunStarting) && (
+            <div className="mb-4 flex items-center gap-3 rounded-md border border-green-600/40 bg-green-600/5 p-2 px-3 text-sm">
+              <span className="flex-1">
+                {core.tunStarting
+                  ? "Starting TUN mode, waiting for your admin password…"
+                  : "TUN mode is on: all system traffic goes through Switchyard."}
+              </span>
+              <Button size="sm" variant="outline" onClick={() => updateSettings({ tunEnabled: false })}>
+                Turn off TUN
+              </Button>
+            </div>
+          )}
           {core.error && (
             <Button size="sm" variant="outline" className="w-full" onClick={restartCore}>
               Restart
@@ -90,6 +109,8 @@ export default function App() {
           <RulesPage />
         ) : page === "Connections" ? (
           <ConnectionsPage />
+        ) : page === "Settings" ? (
+          <SettingsPage />
         ) : (
           <p className="text-sm text-muted-foreground">Coming in a later phase.</p>
         )}
