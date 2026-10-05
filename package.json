@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "test": "vitest run",
-    "fetch:singbox": "scripts/fetch-singbox.sh"
+    "fetch:singbox": "bash scripts/fetch-singbox.sh",
+    "version": "node scripts/sync-version.mjs && git add src-tauri/Cargo.toml src-tauri/Cargo.lock"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",
