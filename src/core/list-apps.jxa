@@ -1,0 +1,32 @@
+// JavaScript for Automation (osascript -l JavaScript). Lists .app bundles and writes 64px PNG icons to
+// ./icons (cwd = app data dir). Prints JSON [{ name, path, icon }]. Icons are cached across runs.
+ObjC.import("AppKit");
+function run() {
+  const fm = $.NSFileManager.defaultManager;
+  const ws = $.NSWorkspace.sharedWorkspace;
+  const home = ObjC.unwrap($.NSHomeDirectory());
+  const out = fm.currentDirectoryPath.js + "/icons";
+  fm.createDirectoryAtPathWithIntermediateDirectoriesAttributesError(out, true, $(), $());
+  const dirs = ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities", home + "/Applications"];
+  const apps = [];
+  for (const dir of dirs) {
+    const names = ObjC.deepUnwrap(fm.contentsOfDirectoryAtPathError(dir, $())) || [];
+    for (const n of names) {
+      if (!n.endsWith(".app")) continue;
+      const path = dir + "/" + n;
+      const icon = out + "/" + path.replace(/[^A-Za-z0-9]/g, "_") + ".png";
+      if (!fm.fileExistsAtPath(icon)) {
+        // Draw into a 64px bitmap: the raw icon TIFF is up to 1024px and very slow to encode.
+        const rep = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(
+          null, 64, 64, 8, 4, true, false, $.NSCalibratedRGBColorSpace, 0, 0);
+        $.NSGraphicsContext.saveGraphicsState;
+        $.NSGraphicsContext.setCurrentContext($.NSGraphicsContext.graphicsContextWithBitmapImageRep(rep));
+        ws.iconForFile(path).drawInRectFromRectOperationFraction($.NSMakeRect(0, 0, 64, 64), $.NSZeroRect, $.NSCompositingOperationCopy, 1);
+        $.NSGraphicsContext.restoreGraphicsState;
+        rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $()).writeToFileAtomically(icon, true);
+      }
+      apps.push({ name: n.slice(0, -4), path, icon });
+    }
+  }
+  return JSON.stringify(apps);
+}

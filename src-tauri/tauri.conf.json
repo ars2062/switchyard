@@ -16,11 +16,24 @@
         "minWidth": 720,
         "minHeight": 480,
         "width": 1000,
-        "height": 680
+        "height": 680,
+        "dragDropEnabled": false
       }
     ],
     "security": {
-      "csp": null
+      "csp": null,
+      "assetProtocol": {
+        "enable": true,
+        "scope": [
+          "$APPDATA/icons/**",
+          "/usr/share/icons/**",
+          "/usr/share/pixmaps/**",
+          "$HOME/.local/share/icons/**",
+          "/var/lib/flatpak/exports/share/icons/**",
+          "$HOME/.local/share/flatpak/exports/share/icons/**",
+          "/snap/**"
+        ]
+      }
     }
   },
   "bundle": {

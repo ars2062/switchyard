@@ -35,6 +35,27 @@ const ProxySchema = z.object({
   enabled: z.boolean(),
   ruleSetIds: z.array(z.string()).default([]),
 });
+export const CONDITION_KINDS = [
+  "domain",
+  "domain_suffix",
+  "domain_keyword",
+  "ip_cidr",
+  "rule_set",
+  "process_name",
+  "process_path",
+] as const;
+const RuleSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  enabled: z.boolean(),
+  // One entry per chip. rule_set values are remote .srs URLs; process_path may be a macOS .app bundle path.
+  conditions: z.array(z.object({ kind: z.enum(CONDITION_KINDS), value: z.string() })),
+  target: z.discriminatedUnion("type", [
+    z.object({ type: z.literal("server"), serverId: z.string() }),
+    z.object({ type: z.literal("direct") }),
+    z.object({ type: z.literal("block") }),
+  ]),
+});
 const SettingsSchema = z.object({
   logLevel: z.enum(["trace", "debug", "info", "warn", "error"]).default("warn"),
 });
@@ -43,6 +64,7 @@ const DataSchema = z.object({
   servers: z.array(ServerSchema).default([]),
   subscriptions: z.array(SubscriptionSchema).default([]),
   proxies: z.array(ProxySchema).default([]),
+  rules: z.array(RuleSchema).default([]), // order matters: first match wins
   settings: SettingsSchema.default({ logLevel: "warn" }),
 });
 
@@ -50,6 +72,8 @@ export type Server = z.infer<typeof ServerSchema>;
 export type Subscription = z.infer<typeof SubscriptionSchema>;
 export type Proxy = z.infer<typeof ProxySchema>;
 export type Settings = z.infer<typeof SettingsSchema>;
+export type Rule = z.infer<typeof RuleSchema>;
+export type Condition = Rule["conditions"][number];
 type Data = z.infer<typeof DataSchema>;
 
 interface Store extends Data {
@@ -57,6 +81,8 @@ interface Store extends Data {
   error?: string;
   /** sing-box state, in memory. `error` may be set while running (rejected config, old one kept). */
   core: { running: boolean; version?: string; error?: string };
+  /** Rule-set downloads that failed on the last apply; affected rules are skipped. */
+  ruleSetErrors: string[];
   /** Server ids with a latency test in flight. */
   testing: string[];
   /** Subscription ids currently being fetched. */
@@ -72,6 +98,12 @@ interface Store extends Data {
   createProxy(serverId: string): Promise<void>;
   updateProxy(id: string, patch: Partial<Pick<Proxy, "name" | "serverId" | "enabled" | "port" | "ruleSetIds">>): void;
   removeProxy(id: string): void;
+  /** New rules apply to every existing proxy. */
+  addRule(rule: Omit<Rule, "id">): void;
+  updateRule(id: string, patch: Partial<Omit<Rule, "id">>): void;
+  removeRule(id: string): void;
+  moveRule(from: number, to: number): void;
+  toggleRuleProxy(ruleId: string, proxyId: string): void;
 }
 
 const dataFile = async () => join(await appDataDir(), "state.json");
@@ -81,9 +113,11 @@ export const useStore = create<Store>()((set, get) => ({
   servers: [],
   subscriptions: [],
   proxies: [],
+  rules: [],
   settings: { logLevel: "warn" },
   core: { running: false },
   testing: [],
+  ruleSetErrors: [],
   refreshing: [],
   loaded: false,
 
@@ -190,6 +224,43 @@ export const useStore = create<Store>()((set, get) => ({
   removeProxy(id) {
     set((s) => ({ proxies: s.proxies.filter((p) => p.id !== id) }));
   },
+
+  addRule(rule) {
+    const id = crypto.randomUUID();
+    set((s) => ({
+      rules: [...s.rules, { ...rule, id }],
+      proxies: s.proxies.map((p) => ({ ...p, ruleSetIds: [...p.ruleSetIds, id] })),
+    }));
+  },
+
+  updateRule(id, patch) {
+    set((s) => ({ rules: s.rules.map((r) => (r.id === id ? { ...r, ...patch } : r)) }));
+  },
+
+  removeRule(id) {
+    set((s) => ({
+      rules: s.rules.filter((r) => r.id !== id),
+      proxies: s.proxies.map((p) => ({ ...p, ruleSetIds: p.ruleSetIds.filter((x) => x !== id) })),
+    }));
+  },
+
+  moveRule(from, to) {
+    set((s) => {
+      const rules = [...s.rules];
+      rules.splice(to, 0, ...rules.splice(from, 1));
+      return { rules };
+    });
+  },
+
+  toggleRuleProxy(ruleId, proxyId) {
+    set((s) => ({
+      proxies: s.proxies.map((p) =>
+        p.id !== proxyId
+          ? p
+          : { ...p, ruleSetIds: p.ruleSetIds.includes(ruleId) ? p.ruleSetIds.filter((x) => x !== ruleId) : [...p.ruleSetIds, ruleId] },
+      ),
+    }));
+  },
 }));
 
 // Failed refreshes don't set lastUpdated, so remember attempts to avoid retrying every minute.
@@ -205,15 +276,15 @@ function autoRefresh() {
 // Persist data on change (debounced). Write-then-rename so a crash never leaves a half-written file.
 let timer: ReturnType<typeof setTimeout> | undefined;
 useStore.subscribe((s, prev) => {
-  const keys = ["servers", "subscriptions", "proxies", "settings"] as const;
+  const keys = ["servers", "subscriptions", "proxies", "rules", "settings"] as const;
   if (!s.loaded || keys.every((k) => s[k] === prev[k])) return;
   clearTimeout(timer);
   timer = setTimeout(async () => {
     try {
       const path = await dataFile();
       await mkdir(await appDataDir(), { recursive: true });
-      const { servers, subscriptions, proxies, settings } = useStore.getState();
-      const data: Data = { servers, subscriptions, proxies, settings };
+      const { servers, subscriptions, proxies, rules, settings } = useStore.getState();
+      const data: Data = { servers, subscriptions, proxies, rules, settings };
       await writeTextFile(`${path}.tmp`, JSON.stringify(data, null, 2));
       await rename(`${path}.tmp`, path);
     } catch (e) {

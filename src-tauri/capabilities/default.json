@@ -21,7 +21,20 @@
     },
     {
       "identifier": "shell:allow-execute",
-      "allow": [{ "name": "binaries/sing-box", "sidecar": true, "args": ["check", "-c", "config.next.json", "--disable-color"] }]
+      "allow": [
+        { "name": "binaries/sing-box", "sidecar": true, "args": ["check", "-c", "config.next.json", "--disable-color"] },
+        { "name": "osascript", "cmd": "osascript", "args": ["-l", "JavaScript", "list-apps.js"] },
+        { "name": "ps-mac", "cmd": "ps", "args": ["-axo", "comm="] },
+        { "name": "ps-linux", "cmd": "ps", "args": ["-eo", "args="] }
+      ]
+    },
+    {
+      "identifier": "fs:allow-read-dir",
+      "allow": [{"path": "/usr/share/applications"}, {"path": "/usr/local/share/applications"}, {"path": "$HOME/.local/share/applications"}, {"path": "/var/lib/flatpak/exports/share/applications"}, {"path": "$HOME/.local/share/flatpak/exports/share/applications"}, {"path": "/var/lib/snapd/desktop/applications"}, {"path": "/usr/share/icons/hicolor/**"}, {"path": "$HOME/.local/share/icons/hicolor/**"}, {"path": "/var/lib/flatpak/exports/share/icons/hicolor/**"}, {"path": "/usr/share/pixmaps"}]
+    },
+    {
+      "identifier": "fs:allow-read-text-file",
+      "allow": [{"path": "/usr/share/applications/*.desktop"}, {"path": "/usr/local/share/applications/*.desktop"}, {"path": "$HOME/.local/share/applications/*.desktop"}, {"path": "/var/lib/flatpak/exports/share/applications/*.desktop"}, {"path": "$HOME/.local/share/flatpak/exports/share/applications/*.desktop"}, {"path": "/var/lib/snapd/desktop/applications/*.desktop"}]
     },
     "fs:allow-appdata-read-recursive",
     "fs:allow-appdata-write-recursive",

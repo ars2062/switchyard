@@ -21,3 +21,11 @@ export function singboxCheck(config: object) {
   writeFileSync(file, JSON.stringify(config));
   execFileSync(bin, ["check", "-c", file], { stdio: "pipe" });
 }
+
+/** Compiles a tiny binary rule-set and returns its absolute path. */
+export function compileRuleSet() {
+  const dir = mkdtempSync(join(tmpdir(), "sy-rs-"));
+  writeFileSync(join(dir, "rs.json"), JSON.stringify({ version: 3, rules: [{ domain_suffix: ["ads.example"] }] }));
+  execFileSync(bin, ["rule-set", "compile", join(dir, "rs.json"), "-o", join(dir, "rs.srs")], { stdio: "pipe" });
+  return join(dir, "rs.srs");
+}

@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { useStore } from "./core/store";
 import { restartCore, startRunner } from "./core/runner";
 import { ProxiesPage } from "./pages/Proxies";
+import { RulesPage } from "./pages/Rules";
 import { ServersPage } from "./pages/Servers";
 import { SubscriptionsPage } from "./pages/Subscriptions";
 
@@ -77,6 +78,8 @@ export default function App() {
           <SubscriptionsPage />
         ) : page === "Proxies" ? (
           <ProxiesPage />
+        ) : page === "Rules" ? (
+          <RulesPage />
         ) : (
           <p className="text-sm text-muted-foreground">Coming in a later phase.</p>
         )}

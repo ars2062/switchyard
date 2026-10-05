@@ -1,19 +1,65 @@
 // App state -> sing-box config. Pure; tested in config.test.ts.
-import type { Proxy, Server, Settings } from "./store";
+import type { Proxy, Rule, Server, Settings } from "./store";
 
 export const serverTag = (id: string) => `s:${id}`;
 export const proxyTag = (id: string) => `p:${id}`;
+const ruleSetTag = (url: string) => `rs:${url}`;
 
 interface Input {
   servers: Server[];
   proxies: Proxy[];
+  rules: Rule[];
   settings: Settings;
 }
 
-export function buildConfig({ servers, proxies, settings }: Input, opts: { secret: string; clashPort: number }) {
+interface Opts {
+  secret: string;
+  clashPort: number;
+  /** Remote rule-set URL -> downloaded local path (relative to sing-box's cwd). Missing = not downloaded. */
+  ruleSetFiles: Record<string, string>;
+}
+
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** sing-box match fields for a rule, or null if it can't be emitted safely. */
+function matchFields(rule: Rule, files: Record<string, string>) {
+  const fields: Record<string, string[]> = {};
+  for (const { kind, value } of rule.conditions) {
+    // A missing list would silently broaden the rule (e.g. "ads from X" -> "all of X"), so drop the rule instead.
+    if (kind === "rule_set" && !files[value]) return null;
+    const [k, v] =
+      kind === "rule_set"
+        ? ["rule_set", ruleSetTag(value)]
+        : kind === "process_path" && value.endsWith(".app")
+          ? ["process_path_regex", `^${escapeRegex(value)}/`] // a picked .app bundle covers its helpers too
+          : [kind, value];
+    (fields[k] ??= []).push(v);
+  }
+  // No conditions would match everything.
+  return Object.keys(fields).length ? fields : null;
+}
+
+export function buildConfig({ servers, proxies, rules, settings }: Input, opts: Opts) {
   const ids = new Set(servers.map((s) => s.id));
   // Proxies whose server vanished (e.g. dropped by a subscription refresh) are skipped, not fatal.
   const live = proxies.filter((p) => p.enabled && ids.has(p.serverId));
+
+  const routeRules: Record<string, unknown>[] = rules.flatMap((r) => {
+    const inbound = live.filter((p) => p.ruleSetIds.includes(r.id)).map((p) => proxyTag(p.id));
+    const fields = matchFields(r, opts.ruleSetFiles);
+    const t = r.target;
+    const action =
+      t.type === "block"
+        ? { action: "reject" }
+        : t.type === "direct"
+          ? { outbound: "direct" }
+          : ids.has(t.serverId)
+            ? { outbound: serverTag(t.serverId) }
+            : null;
+    return r.enabled && inbound.length && fields && action ? [{ inbound, ...fields, ...action }] : [];
+  });
+  const usedSets = [...new Set(routeRules.flatMap((r) => (r.rule_set as string[] | undefined) ?? []))];
+
   return {
     log: { level: settings.logLevel, timestamp: true },
     inbounds: live.map((p) => ({ type: "mixed", tag: proxyTag(p.id), listen: "127.0.0.1", listen_port: p.port })),
@@ -21,7 +67,13 @@ export function buildConfig({ servers, proxies, settings }: Input, opts: { secre
     // for the whole config (old one keeps running). Validate per server on import if that bites.
     outbounds: [{ type: "direct", tag: "direct" }, ...servers.map((s) => ({ ...s.outbound, tag: serverTag(s.id) }))],
     route: {
-      rules: live.map((p) => ({ inbound: [proxyTag(p.id)], outbound: serverTag(p.serverId) })),
+      rules: [
+        { action: "sniff" }, // recovers domains for apps that hand the proxy a bare IP
+        ...routeRules,
+        ...live.map((p) => ({ inbound: [proxyTag(p.id)], outbound: serverTag(p.serverId) })),
+      ],
+      rule_set: usedSets.map((tag) => ({ type: "local", tag, format: "binary", path: opts.ruleSetFiles[tag.slice(3)] })),
+      find_process: routeRules.some((r) => Object.keys(r).some((k) => k.startsWith("process_"))),
       final: "direct",
     },
     experimental: { clash_api: { external_controller: `127.0.0.1:${opts.clashPort}`, secret: opts.secret } },
