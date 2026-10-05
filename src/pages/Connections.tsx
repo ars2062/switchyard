@@ -4,11 +4,11 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { fmtBytes, fmtSpeed } from "@/lib/format";
+import { basename } from "@/lib/os";
 import { conditionForPath } from "@/core/apps";
 import { closeConnection, useLive, type Conn } from "@/core/live";
 import { useStore, type Condition, type Rule } from "@/core/store";
 
-const basename = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 
 /** Tag -> display name for our proxies (p:), servers (s:) and rule-sets (rs:). */
 function useNames() {

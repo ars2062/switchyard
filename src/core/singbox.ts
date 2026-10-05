@@ -3,6 +3,7 @@ import { appDataDir, join } from "@tauri-apps/api/path";
 import { exists, mkdir, readTextFile, rename, writeTextFile } from "@tauri-apps/plugin-fs";
 import { invoke } from "@tauri-apps/api/core";
 import { pushLog } from "./logs";
+import { OS } from "@/lib/os";
 
 const BIN = "binaries/sing-box";
 const RUN_ARGS = ["run", "-c", "config.json", "--disable-color"];
@@ -53,9 +54,17 @@ export async function runUser(onCrash: (msg: string) => void) {
  * hold our ports. Matches our exact command line, which nothing else uses.
  */
 export async function killStale() {
-  const out = await Command.create("pkill-singbox", ["-f", `sing-box ${RUN_ARGS.join(" ")}`]).execute();
-  if (out.code === 0) await new Promise((r) => setTimeout(r, 500)); // something was killed: let it release ports
+  // Both exit 0 only if something was killed. The Windows script must match the capability's fixed args exactly.
+  const out =
+    OS === "windows"
+      ? await Command.create("kill-stale-win", ["-NoProfile", "-NonInteractive", "-Command", KILL_STALE_WIN]).execute()
+      : await Command.create("pkill-singbox", ["-f", `sing-box ${RUN_ARGS.join(" ")}`]).execute();
+  if (out.code === 0) await new Promise((r) => setTimeout(r, 500)); // let it release ports
 }
+
+const KILL_STALE_WIN =
+  "$p = @(Get-CimInstance Win32_Process -Filter \"Name='sing-box.exe'\" | Where-Object { $_.CommandLine -like '*run -c config.json --disable-color*' }); " +
+  "$p | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; exit [int]($p.Count -eq 0)";
 
 export async function stop() {
   if (!child) return;

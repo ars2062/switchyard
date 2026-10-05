@@ -2,9 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Capability for the main window",
-  "windows": [
-    "main"
-  ],
+  "windows": ["main"],
   "permissions": [
     "core:default",
     "core:app:allow-default-window-icon",
@@ -28,26 +26,135 @@
     {
       "identifier": "shell:allow-execute",
       "allow": [
-        { "name": "binaries/sing-box", "sidecar": true, "args": ["check", "-c", "config.next.json", "--disable-color"] },
-        { "name": "osascript", "cmd": "osascript", "args": ["-l", "JavaScript", "list-apps.js"] },
-        { "name": "ps-mac", "cmd": "ps", "args": ["-axo", "comm="] },
-        { "name": "ps-linux", "cmd": "ps", "args": ["-eo", "args="] },
-        { "name": "pkill-singbox", "cmd": "pkill", "args": ["-f", "sing-box run -c config.json --disable-color"] }
+        {
+          "name": "binaries/sing-box",
+          "sidecar": true,
+          "args": ["check", "-c", "config.next.json", "--disable-color"]
+        },
+        {
+          "name": "osascript",
+          "cmd": "osascript",
+          "args": ["-l", "JavaScript", "list-apps.js"]
+        },
+        {
+          "name": "ps-mac",
+          "cmd": "ps",
+          "args": ["-axo", "comm="]
+        },
+        {
+          "name": "ps-linux",
+          "cmd": "ps",
+          "args": ["-eo", "args="]
+        },
+        {
+          "name": "pkill-singbox",
+          "cmd": "pkill",
+          "args": ["-f", "sing-box run -c config.json --disable-color"]
+        },
+        {
+          "name": "powershell-list-apps",
+          "cmd": "powershell",
+          "args": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "list-apps.ps1"
+          ]
+        },
+        {
+          "name": "ps-win",
+          "cmd": "powershell",
+          "args": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Process | Where-Object Path | Select-Object -ExpandProperty Path -Unique"
+          ]
+        },
+        {
+          "name": "kill-stale-win",
+          "cmd": "powershell",
+          "args": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "$p = @(Get-CimInstance Win32_Process -Filter \"Name='sing-box.exe'\" | Where-Object { $_.CommandLine -like '*run -c config.json --disable-color*' }); $p | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; exit [int]($p.Count -eq 0)"
+          ]
+        }
       ]
     },
     {
       "identifier": "fs:allow-read-dir",
-      "allow": [{"path": "/usr/share/applications"}, {"path": "/usr/local/share/applications"}, {"path": "$HOME/.local/share/applications"}, {"path": "/var/lib/flatpak/exports/share/applications"}, {"path": "$HOME/.local/share/flatpak/exports/share/applications"}, {"path": "/var/lib/snapd/desktop/applications"}, {"path": "/usr/share/icons/hicolor/**"}, {"path": "$HOME/.local/share/icons/hicolor/**"}, {"path": "/var/lib/flatpak/exports/share/icons/hicolor/**"}, {"path": "/usr/share/pixmaps"}]
+      "allow": [
+        {
+          "path": "/usr/share/applications"
+        },
+        {
+          "path": "/usr/local/share/applications"
+        },
+        {
+          "path": "$HOME/.local/share/applications"
+        },
+        {
+          "path": "/var/lib/flatpak/exports/share/applications"
+        },
+        {
+          "path": "$HOME/.local/share/flatpak/exports/share/applications"
+        },
+        {
+          "path": "/var/lib/snapd/desktop/applications"
+        },
+        {
+          "path": "/usr/share/icons/hicolor/**"
+        },
+        {
+          "path": "$HOME/.local/share/icons/hicolor/**"
+        },
+        {
+          "path": "/var/lib/flatpak/exports/share/icons/hicolor/**"
+        },
+        {
+          "path": "/usr/share/pixmaps"
+        }
+      ]
     },
     {
       "identifier": "fs:allow-read-text-file",
-      "allow": [{"path": "/usr/share/applications/*.desktop"}, {"path": "/usr/local/share/applications/*.desktop"}, {"path": "$HOME/.local/share/applications/*.desktop"}, {"path": "/var/lib/flatpak/exports/share/applications/*.desktop"}, {"path": "$HOME/.local/share/flatpak/exports/share/applications/*.desktop"}, {"path": "/var/lib/snapd/desktop/applications/*.desktop"}]
+      "allow": [
+        {
+          "path": "/usr/share/applications/*.desktop"
+        },
+        {
+          "path": "/usr/local/share/applications/*.desktop"
+        },
+        {
+          "path": "$HOME/.local/share/applications/*.desktop"
+        },
+        {
+          "path": "/var/lib/flatpak/exports/share/applications/*.desktop"
+        },
+        {
+          "path": "$HOME/.local/share/flatpak/exports/share/applications/*.desktop"
+        },
+        {
+          "path": "/var/lib/snapd/desktop/applications/*.desktop"
+        }
+      ]
     },
     "fs:allow-appdata-read-recursive",
     "fs:allow-appdata-write-recursive",
     {
       "identifier": "http:default",
-      "allow": [{ "url": "https://*:*/*" }, { "url": "http://*:*/*" }]
+      "allow": [
+        {
+          "url": "https://*:*/*"
+        },
+        {
+          "url": "http://*:*/*"
+        }
+      ]
     }
   ]
 }

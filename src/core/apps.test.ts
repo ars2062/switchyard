@@ -30,3 +30,20 @@ it("skips hidden and non-application entries", () => {
   expect(parseDesktopEntry(`[Desktop Entry]\nType=Application\nName=X\nExec=x\nNoDisplay=true`)).toBeNull();
   expect(parseDesktopEntry(`[Desktop Entry]\nType=Link\nName=X\nURL=https://x`)).toBeNull();
 });
+
+it("maps executable paths to rule conditions per platform", async () => {
+  const load = async (userAgent: string) => {
+    vi.resetModules();
+    vi.stubGlobal("navigator", { userAgent });
+    return (await import("./apps")).conditionForPath;
+  };
+  expect((await load("Macintosh; Mac OS X"))("/Applications/Google Chrome.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper")).toEqual({
+    kind: "process_path",
+    value: "/Applications/Google Chrome.app",
+  });
+  expect((await load("Windows NT 10.0"))("C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe")).toEqual({
+    kind: "process_name",
+    value: "chrome.exe",
+  });
+  expect((await load("X11; Linux x86_64"))("/usr/lib/firefox/firefox")).toEqual({ kind: "process_name", value: "firefox" });
+});

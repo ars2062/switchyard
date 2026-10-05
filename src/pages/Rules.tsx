@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
+import { basename } from "@/lib/os";
 import { useStore, type Condition, type Rule } from "@/core/store";
 
 const ADS_URL = "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ads-all.srs";
@@ -41,7 +42,7 @@ const TYPED: { kind: Condition["kind"]; label: string; placeholder: string; vali
 ];
 
 function chipLabel({ kind, value }: Condition) {
-  if (kind === "process_path") return value.endsWith(".app") ? value.slice(value.lastIndexOf("/") + 1, -4) : value;
+  if (kind === "process_path") return basename(value).replace(/\.app$/, "");
   if (kind === "rule_set") return value === ADS_URL ? "Ads list" : value.slice(value.lastIndexOf("/") + 1);
   return value;
 }
