@@ -70,7 +70,7 @@ interface Store extends Data {
   removeServer(id: string): void;
   testLatency(ids: string[]): Promise<void>;
   createProxy(serverId: string): Promise<void>;
-  updateProxy(id: string, patch: Partial<Pick<Proxy, "name" | "serverId" | "enabled">>): void;
+  updateProxy(id: string, patch: Partial<Pick<Proxy, "name" | "serverId" | "enabled" | "port" | "ruleSetIds">>): void;
   removeProxy(id: string): void;
 }
 
