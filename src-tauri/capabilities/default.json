@@ -27,7 +27,7 @@
     "fs:allow-appdata-write-recursive",
     {
       "identifier": "http:default",
-      "allow": [{ "url": "https://*" }, { "url": "http://*" }]
+      "allow": [{ "url": "https://*:*/*" }, { "url": "http://*:*/*" }]
     }
   ]
 }
