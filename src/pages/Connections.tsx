@@ -28,6 +28,7 @@ function useNames() {
 
 export function ConnectionsPage() {
   const { conns, total } = useLive();
+  const running = useStore((s) => s.core.running);
   const { name, rule } = useNames();
   const [query, setQuery] = useState("");
   const [ruleFor, setRuleFor] = useState<Conn | null>(null);
@@ -44,8 +45,12 @@ export function ConnectionsPage() {
         </span>
       </div>
 
-      {conns.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No active connections. Traffic through your proxies shows up here live.</p>
+      {!running ? (
+        <p className="text-sm text-muted-foreground">
+          sing-box isn't running, so there's nothing to show. See the error above or the Logs page.
+        </p>
+      ) : conns.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No active connections. Traffic through your proxies (or TUN) shows up here live.</p>
       ) : (
         <table className="w-full table-fixed text-left text-xs">
           <thead className="text-muted-foreground">

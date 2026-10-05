@@ -60,6 +60,7 @@ const RuleSchema = z.object({
 });
 const SettingsSchema = z.object({
   logLevel: z.enum(["trace", "debug", "info", "warn", "error"]).default("warn"),
+  autostart: z.boolean().default(false), // mirrors the OS login item (set via the autostart plugin)
   tunEnabled: z.boolean().default(false),
   tunServerId: z.string().optional(), // TUN traffic no rule matched goes here; unset = direct
   tunRuleIds: z.array(z.string()).default([]),

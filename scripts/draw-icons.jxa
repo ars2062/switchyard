@@ -1,0 +1,54 @@
+// Draws the app icon and the tray (menu bar) icon. macOS only:
+//   osascript -l JavaScript scripts/draw-icons.jxa && pnpm tauri icon src-tauri/icons/source.png
+// Outputs src-tauri/icons/source.png (1024px, input for `tauri icon`) and src-tauri/icons/tray.png (44px template).
+ObjC.import("AppKit");
+
+function canvas(size, draw, out) {
+  const rep = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(
+    null, size, size, 8, 4, true, false, $.NSCalibratedRGBColorSpace, 0, 0);
+  $.NSGraphicsContext.saveGraphicsState;
+  $.NSGraphicsContext.setCurrentContext($.NSGraphicsContext.graphicsContextWithBitmapImageRep(rep));
+  draw(size);
+  $.NSGraphicsContext.restoreGraphicsState;
+  rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $()).writeToFileAtomically(out, true);
+}
+
+// A track coming up from the bottom and splitting into two: the "switchyard".
+function tracks(s, color, width, zoom = 1) {
+  const P = (x, y) => $.NSMakePoint(s * (0.5 + (x - 0.5) * zoom), s * (0.5 + (y - 0.5) * zoom));
+  const p = $.NSBezierPath.bezierPath;
+  p.lineWidth = width;
+  p.lineCapStyle = $.NSLineCapStyleRound;
+  p.lineJoinStyle = $.NSLineJoinStyleRound;
+  const [lo, mid, hi, l, r] = [0.27, 0.46, 0.73, 0.34, 0.66];
+  p.moveToPoint(P(0.5, lo));
+  p.lineToPoint(P(0.5, mid));
+  p.curveToPointControlPoint1ControlPoint2(P(l, hi), P(0.5, 0.6), P(l, 0.6));
+  p.moveToPoint(P(0.5, mid));
+  p.curveToPointControlPoint1ControlPoint2(P(r, hi), P(0.5, 0.6), P(r, 0.6));
+  color.setStroke;
+  p.stroke;
+  for (const [x, y] of [[0.5, lo], [l, hi], [r, hi]]) {
+    const rad = width * 1.1;
+    color.setFill;
+    const c = P(x, y);
+    $.NSBezierPath.bezierPathWithOvalInRect($.NSMakeRect(c.x - rad, c.y - rad, rad * 2, rad * 2)).fill;
+  }
+}
+
+const dir = $.NSFileManager.defaultManager.currentDirectoryPath.js + "/src-tauri/icons";
+
+canvas(1024, (s) => {
+  // macOS-style rounded square with a margin, filled with a teal→blue gradient.
+  const m = s * 0.09;
+  const bg = $.NSBezierPath.bezierPathWithRoundedRectXRadiusYRadius($.NSMakeRect(m, m, s - 2 * m, s - 2 * m), s * 0.2, s * 0.2);
+  const grad = $.NSGradient.alloc.initWithStartingColorEndingColor(
+    $.NSColor.colorWithSRGBRedGreenBlueAlpha(0.05, 0.55, 0.55, 1),
+    $.NSColor.colorWithSRGBRedGreenBlueAlpha(0.12, 0.25, 0.62, 1));
+  grad.drawInBezierPathAngle(bg, -90);
+  tracks(s, $.NSColor.whiteColor, s * 0.045);
+}, dir + "/source.png");
+
+// Template image: black on transparent; macOS recolors it for light/dark menu bars.
+// Scaled up so the glyph fills the menu bar slot (the app icon's layout leaves margins for the tile).
+canvas(44, (s) => tracks(s, $.NSColor.blackColor, s * 0.08, 1.8), dir + "/tray.png");

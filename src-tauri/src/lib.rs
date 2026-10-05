@@ -25,7 +25,11 @@ fn applescript(args: &[String], admin: bool) -> String {
     let cmd = format!("/bin/sh -c {} > /dev/null 2>&1 &", quoted.join(" "));
     // AppleScript string literal: escape backslashes, then double quotes.
     let lit = cmd.replace('\\', "\\\\").replace('"', "\\\"");
-    let suffix = if admin { " with administrator privileges" } else { "" };
+    let suffix = if admin {
+        " with administrator privileges"
+    } else {
+        ""
+    };
     format!("do shell script \"{lit}\"{suffix}")
 }
 
@@ -35,7 +39,9 @@ fn applescript(args: &[String], admin: bool) -> String {
 #[tauri::command]
 fn start_tun(app: tauri::AppHandle) -> Result<(), String> {
     // Bundled sidecars sit next to our executable, without the target-triple suffix.
-    let bin = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("sing-box");
+    let bin = std::env::current_exe()
+        .map_err(|e| e.to_string())?
+        .with_file_name("sing-box");
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     // Arguments for `/bin/sh -c SCRIPT NAME $1 $2 $3`.
     let args = [
@@ -79,14 +85,46 @@ fn start_tun(app: tauri::AppHandle) -> Result<(), String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Must be registered first. Launching Switchyard again focuses this instance instead of starting a
+        // second one (which would fight over sing-box); also the way back to a hidden window without a tray.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
+        // Launch-at-login runs us with --autostart, so we start hidden in the tray.
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .args(["--autostart"])
+                .build(),
+        )
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_opener::init())
         // Registers our Rust functions so the frontend can invoke them.
+        .setup(|app| {
+            if std::env::args().any(|a| a == "--autostart") {
+                if let Some(window) = app.get_webview_window("main") {
+                    window.hide()?;
+                }
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![port_free, start_tun])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app, _event| {
+            // macOS: clicking the Dock icon while the window is hidden (closed to tray) brings it back.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                if let Some(window) = _app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
+        });
 }
 
 #[cfg(all(test, target_os = "macos"))]
@@ -103,10 +141,17 @@ mod tests {
             "/Application Support/x".to_string(),
             out.display().to_string(),
         ];
-        let status = std::process::Command::new("osascript").arg("-e").arg(super::applescript(&args, false)).status().unwrap();
+        let status = std::process::Command::new("osascript")
+            .arg("-e")
+            .arg(super::applescript(&args, false))
+            .status()
+            .unwrap();
         assert!(status.success());
         std::thread::sleep(std::time::Duration::from_millis(500)); // the command runs in the background
-        assert_eq!(std::fs::read_to_string(&out).unwrap(), format!("{tricky}|/Application Support/x"));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            format!("{tricky}|/Application Support/x")
+        );
         let _ = std::fs::remove_file(out);
     }
 }

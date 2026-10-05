@@ -1,8 +1,20 @@
+import { useEffect } from "react";
+import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { Switch } from "@/components/ui/switch";
 import { useStore, type Settings } from "@/core/store";
 
 export function SettingsPage() {
   const { settings, servers, core, updateSettings } = useStore();
+  // The OS login item is the truth (the user may remove it in System Settings); keep our copy in sync.
+  useEffect(() => {
+    isEnabled().then((autostart) => autostart !== settings.autostart && updateSettings({ autostart }), console.error);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function setAutostart(on: boolean) {
+    await (on ? enable() : disable());
+    updateSettings({ autostart: await isEnabled() });
+  }
+
   const tunServerMissing = settings.tunServerId !== undefined && !servers.some((s) => s.id === settings.tunServerId);
   const status = core.tunStarting
     ? "Waiting for your admin password…"
@@ -57,7 +69,14 @@ export function SettingsPage() {
         </p>
       </section>
 
-      <section className="space-y-2 rounded-md border p-4">
+      <section className="space-y-3 rounded-md border p-4">
+        <label className="flex items-center gap-3 text-sm">
+          <Switch checked={settings.autostart} onCheckedChange={(on) => setAutostart(on).catch(console.error)} />
+          <span>
+            Launch at login
+            <span className="block text-xs text-muted-foreground">Starts hidden in the tray with your proxies running.</span>
+          </span>
+        </label>
         <label className="flex items-center gap-2 text-sm">
           sing-box log level
           <select

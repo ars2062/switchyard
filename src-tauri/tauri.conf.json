@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "switchyard",
+  "productName": "Switchyard",
   "version": "0.1.0",
   "identifier": "com.ars2062.switchyard",
   "build": {
@@ -38,7 +38,12 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": [
+      "app",
+      "dmg",
+      "appimage",
+      "deb"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -48,6 +53,20 @@
     ],
     "externalBin": [
       "binaries/sing-box"
-    ]
+    ],
+    "category": "Utility",
+    "shortDescription": "Personal proxy client powered by sing-box",
+    "longDescription": "Switchyard manages share-link servers and subscriptions, runs local SOCKS/HTTP proxies with per-app routing rules, and offers an optional TUN mode, all on top of a bundled sing-box.",
+    "macOS": {
+      "minimumSystemVersion": "11.0"
+    },
+    "linux": {
+      "deb": {
+        "recommends": [
+          "pkexec | policykit-1"
+        ],
+        "section": "net"
+      }
+    }
   }
 }

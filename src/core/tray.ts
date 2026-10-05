@@ -3,6 +3,7 @@ import { CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu } from "@tau
 import { TrayIcon } from "@tauri-apps/api/tray";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useStore, type Server } from "./store";
+import trayIconUrl from "../../src-tauri/icons/tray.png";
 
 let started = false;
 
@@ -10,9 +11,12 @@ export async function startTray() {
   if (started) return;
   started = true;
   const win = getCurrentWindow();
+  // macOS: monochrome template icon that adapts to light/dark menu bars. Linux panels vary, so use the app icon.
+  const isMac = navigator.userAgent.includes("Mac");
   const tray = await TrayIcon.new({
     id: "main",
-    icon: (await defaultWindowIcon()) ?? undefined,
+    icon: isMac ? new Uint8Array(await (await fetch(trayIconUrl)).arrayBuffer()) : ((await defaultWindowIcon()) ?? undefined),
+    iconAsTemplate: isMac,
     tooltip: "Switchyard",
     showMenuOnLeftClick: true,
   });
