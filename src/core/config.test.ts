@@ -81,8 +81,9 @@ describe("TUN", () => {
   it("adds the tun inbound, DNS hijack, attached rules and the TUN fallback", () => {
     expect(tcfg.inbounds.at(-1)).toMatchObject({ type: "tun", tag: TUN_TAG, auto_route: true, strict_route: true });
     expect(tcfg.route.rules[1]).toEqual({ inbound: [TUN_TAG], protocol: "dns", action: "hijack-dns" });
-    expect(tcfg.route.rules[2]).toMatchObject({ inbound: [proxyTag("p1"), TUN_TAG], ip_cidr: ["10.0.0.0/8"] });
-    expect(tcfg.route.rules[4]).toMatchObject({ inbound: [proxyTag("p1")], process_name: ["curl"] }); // not attached to TUN
+    expect(tcfg.route.rules[2]).toEqual({ inbound: [TUN_TAG], network: "udp", port: 443, action: "reject" });
+    expect(tcfg.route.rules[3]).toMatchObject({ inbound: [proxyTag("p1"), TUN_TAG], ip_cidr: ["10.0.0.0/8"] });
+    expect(tcfg.route.rules[5]).toMatchObject({ inbound: [proxyTag("p1")], process_name: ["curl"] }); // not attached to TUN
     expect(tcfg.route.rules.at(-1)).toEqual({ inbound: [TUN_TAG], outbound: serverTag("srv1") });
     expect(tcfg.route).toMatchObject({ auto_detect_interface: true, default_domain_resolver: "local" });
   });

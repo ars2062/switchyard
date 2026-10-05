@@ -69,6 +69,14 @@ async function apply() {
     const json = JSON.stringify(buildConfig(state, { secret: SECRET, clashPort: clash.port, ruleSetFiles: files }), null, 2);
     if (json === applied) return;
 
+    if (!state.settings.tunEnabled && tunActive) {
+      // Stop the root instance before touching config.json: its supervisor hot-reloads on every change, so it
+      // would otherwise briefly run the normal-mode config as root and hold our ports.
+      tunActive = false;
+      await stopTun(); // throws if it won't stop: don't start a second instance onto its ports
+      pushLog("app", "TUN stopped");
+    }
+
     try {
       await swapConfig(json);
     } catch (e) {
@@ -99,11 +107,9 @@ async function apply() {
         return disableTun(`TUN didn't start (prompt denied or sing-box failed):\n${await tunLogTail()}`);
       }
     } else {
-      if (tunActive) {
-        tunActive = false;
-        await stopTun(); // throws if it won't stop: don't start a second instance onto its ports
-        pushLog("app", "TUN stopped");
-      }
+      // Belt and braces: give whatever held the API port (e.g. the just-stopped root instance) a moment to let go.
+      for (let i = 0; i < 12 && !(await invoke<boolean>("port_free", { port: clash.port })); i++)
+        await new Promise((r) => setTimeout(r, 250));
       await runUser((msg) => {
         applied = ""; // next change (or Restart) retries
         setCore({ running: false, error: msg });
@@ -121,7 +127,6 @@ async function apply() {
     }
   }
 }
-
 
 /** Turns TUN off (falls back to the unprivileged instance on the next apply) and reports why. */
 async function disableTun(reason: string) {

@@ -4,7 +4,7 @@ import { Switch } from "@/components/ui/switch";
 import { useStore, type Settings } from "@/core/store";
 
 export function SettingsPage() {
-  const { settings, servers, core, updateSettings } = useStore();
+  const { settings, servers, core, updateSettings, setTun } = useStore();
   // The OS login item is the truth (the user may remove it in System Settings); keep our copy in sync.
   useEffect(() => {
     isEnabled().then((autostart) => autostart !== settings.autostart && updateSettings({ autostart }), console.error);
@@ -15,7 +15,8 @@ export function SettingsPage() {
     updateSettings({ autostart: await isEnabled() });
   }
 
-  const tunServerMissing = settings.tunServerId !== undefined && !servers.some((s) => s.id === settings.tunServerId);
+  const tunServerMissing =
+    settings.tunServerId !== undefined && settings.tunServerId !== "direct" && !servers.some((s) => s.id === settings.tunServerId);
   const status = core.tunStarting
     ? "Waiting for your admin password…"
     : core.tun && core.running
@@ -28,12 +29,7 @@ export function SettingsPage() {
     <div className="max-w-2xl space-y-6">
       <section className="space-y-3 rounded-md border p-4">
         <div className="flex items-center gap-3">
-          <Switch
-            checked={settings.tunEnabled}
-            onCheckedChange={(tunEnabled) => updateSettings({ tunEnabled })}
-            disabled={core.tunStarting}
-            aria-label="TUN mode"
-          />
+          <Switch checked={settings.tunEnabled} onCheckedChange={setTun} disabled={core.tunStarting} aria-label="TUN mode" />
           <div>
             <h2 className="font-medium">TUN mode</h2>
             <p className="text-xs text-muted-foreground">
@@ -50,7 +46,7 @@ export function SettingsPage() {
           <select
             className="h-8 flex-1 rounded-md border bg-background px-2"
             value={tunServerMissing ? "" : (settings.tunServerId ?? "direct")}
-            onChange={(e) => updateSettings({ tunServerId: e.target.value === "direct" ? undefined : e.target.value })}
+            onChange={(e) => updateSettings({ tunServerId: e.target.value })}
           >
             {tunServerMissing && <option value="">⚠ server removed: using Direct</option>}
             <option value="direct">Direct (only rules send traffic to servers)</option>

@@ -62,7 +62,7 @@ const SettingsSchema = z.object({
   logLevel: z.enum(["trace", "debug", "info", "warn", "error"]).default("warn"),
   autostart: z.boolean().default(false), // mirrors the OS login item (set via the autostart plugin)
   tunEnabled: z.boolean().default(false),
-  tunServerId: z.string().optional(), // TUN traffic no rule matched goes here; unset = direct
+  tunServerId: z.string().optional(), // TUN traffic no rule matched goes here; "direct" (or unknown id) = direct; unset = not chosen yet
   tunRuleIds: z.array(z.string()).default([]),
 });
 // Persisted shape; later phases add rules and more settings.
@@ -112,6 +112,8 @@ interface Store extends Data {
   toggleRuleProxy(ruleId: string, proxyId: string): void;
   toggleRuleTun(ruleId: string): void;
   updateSettings(patch: Partial<Settings>): void;
+  /** Turns TUN on/off. On first use picks a server so TUN isn't silently a pass-through. */
+  setTun(on: boolean): void;
 }
 
 const dataFile = async () => join(await appDataDir(), "state.json");
@@ -270,6 +272,17 @@ export const useStore = create<Store>()((set, get) => ({
 
   updateSettings(patch) {
     set((s) => ({ settings: { ...s.settings, ...patch } }));
+  },
+
+  setTun(on) {
+    const { settings, proxies, servers } = get();
+    let { tunServerId } = settings;
+    if (on && tunServerId === undefined) {
+      // The first enabled proxy's server, else the fastest tested one, else any.
+      const fastest = servers.filter((s) => (s.latency ?? -1) > 0).sort((a, b) => a.latency! - b.latency!)[0];
+      tunServerId = proxies.find((p) => p.enabled && servers.some((s) => s.id === p.serverId))?.serverId ?? fastest?.id ?? servers[0]?.id;
+    }
+    get().updateSettings({ tunEnabled: on, tunServerId });
   },
 }));
 

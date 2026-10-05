@@ -52,7 +52,7 @@ function serverChoices(servers: Server[], currentId: string) {
 
 async function buildMenu() {
   const win = getCurrentWindow();
-  const { proxies, servers, settings, updateProxy, updateSettings } = useStore.getState();
+  const { proxies, servers, settings, updateProxy } = useStore.getState();
   const separator = () => PredefinedMenuItem.new({ item: "Separator" });
 
   const proxyMenus = await Promise.all(
@@ -88,7 +88,7 @@ async function buildMenu() {
       await CheckMenuItem.new({
         text: "TUN mode (all traffic)",
         checked: settings.tunEnabled,
-        action: () => updateSettings({ tunEnabled: !useStore.getState().settings.tunEnabled }),
+        action: () => useStore.getState().setTun(!useStore.getState().settings.tunEnabled),
       }),
       await separator(),
       // Destroying the last window exits the app; the shell plugin then kills sing-box.

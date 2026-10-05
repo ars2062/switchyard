@@ -91,7 +91,14 @@ export function buildConfig({ servers, proxies, rules, settings }: Input, opts: 
     route: {
       rules: [
         { action: "sniff" }, // recovers domains for apps that hand the proxy a bare IP
-        ...(tun ? [{ inbound: [TUN_TAG], protocol: "dns", action: "hijack-dns" }] : []),
+        ...(tun
+          ? [
+              { inbound: [TUN_TAG], protocol: "dns", action: "hijack-dns" },
+              // Reject QUIC (HTTP/3) so browsers fall back to TCP at once: UDP is often blocked or flaky,
+              // through proxies and on filtered networks alike (ERR_QUIC_PROTOCOL_ERROR).
+              { inbound: [TUN_TAG], network: "udp", port: 443, action: "reject" },
+            ]
+          : []),
         ...routeRules,
         ...live.map((p) => ({ inbound: [proxyTag(p.id)], outbound: serverTag(p.serverId) })),
         ...(tun ? [{ inbound: [TUN_TAG], outbound: tunServer ? serverTag(tunServer) : "direct" }] : []),
