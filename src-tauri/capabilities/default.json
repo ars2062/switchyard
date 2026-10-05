@@ -9,7 +9,7 @@
     "shell:allow-kill",
     {
       "identifier": "shell:allow-spawn",
-      "allow": [{ "name": "binaries/sing-box", "sidecar": true, "args": ["run", "-c", { "validator": "\\S+" }] }]
+      "allow": [{ "name": "binaries/sing-box", "sidecar": true, "args": ["run", "-c", "config.json"] }]
     },
     "fs:allow-appdata-write-recursive"
   ]

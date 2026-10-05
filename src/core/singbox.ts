@@ -12,7 +12,8 @@ export async function start(config: object, onExit: (code: number | null) => voi
   const path = await join(dir, "config.json");
   await writeTextFile(path, JSON.stringify(config, null, 2));
 
-  const cmd = Command.sidecar("binaries/sing-box", ["run", "-c", path]);
+  // Relative path + cwd: the absolute path has a space on macOS ("Application Support"), and fixed args keep the capability strict.
+  const cmd = Command.sidecar("binaries/sing-box", ["run", "-c", "config.json"], { cwd: dir });
   cmd.stdout.on("data", (line) => console.log("[sing-box]", line));
   cmd.stderr.on("data", (line) => console.log("[sing-box]", line));
   cmd.on("close", ({ code }) => {
