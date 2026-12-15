@@ -22,6 +22,7 @@ Paste a share link, click once, and get a local proxy, with per-app routing rule
 ## Features
 
 **Servers and subscriptions**
+- Import Xray JSON subscriptions as individual compatible endpoints. Provider routing, balancers, DNS and multiplexing stay app-managed; unsupported chains, VLESS encryption and gRPC modes are reported and skipped. TLS cipher choices unavailable in sing-box are omitted.
 - Import `vless://` (incl. Reality, WebSocket, gRPC, HTTPUpgrade), `vmess://`, `trojan://`, `ss://` and `hysteria2://` links, one at a time or pasted in bulk
 - Subscriptions with scheduled refresh, base64 or plain-text lists, and **data usage / expiry** from the provider
 - Refreshes keep server identities stable, so proxies never break when a provider rotates credentials
