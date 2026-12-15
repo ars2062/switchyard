@@ -133,7 +133,7 @@ scripts/           sing-box fetcher, version sync, icon drawing
 
 ## Releasing
 
-[release-please](https://github.com/googleapis/release-please) manages versions and changelogs from conventional commits on `main`, following the same setup as Varden.
+[release-please](https://github.com/googleapis/release-please) manages versions and changelogs from conventional commits on `main`.
 
 1. Merge changes through PRs with conventional titles (`fix:`, `feat:`, or `feat!:` for breaking changes).
 2. Release Please opens or updates a release PR with `package.json`, the Rust crate/lockfile versions and `CHANGELOG.md`. Tauri reads the version from `package.json`.
