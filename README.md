@@ -135,9 +135,22 @@ scripts/           sing-box fetcher, version sync, icon drawing
 
 The version lives in **`package.json`** only. Tauri reads it from there, and an npm `version` hook syncs it into `Cargo.toml`/`Cargo.lock`.
 
+Prepare a version bump on a branch and merge it through a pull request:
+
 ```sh
-npm version minor            # or patch / major / 1.4.0: bumps, commits "1.1.0" and tags v1.1.0
-git push --follow-tags       # the tag triggers CI
+git switch -c release/0.1.1 origin/main
+npm version 0.1.1 --no-git-tag-version
+git add package.json src-tauri/Cargo.toml src-tauri/Cargo.lock
+git commit -m "chore: release 0.1.1"
+git push -u origin release/0.1.1
+```
+
+After merging the pull request, tag the merged commit on `main`:
+
+```sh
+git fetch origin main
+git tag v0.1.1 origin/main
+git push origin v0.1.1
 ```
 
 CI builds all platforms, checks the tag matches `package.json`, and creates a **draft release** with every installer attached. Review the draft, write the notes and click *Publish*. Follow [semver](https://semver.org): `0.x` while things may still change.
