@@ -1,16 +1,25 @@
-# Builds installers for every platform.
-# - Pushing a v* tag (see "Releasing" in the README) also creates a *draft* GitHub Release with all installers
-#   attached; review it and click Publish.
-# - Running it manually (Actions -> build -> Run workflow) just builds; grab the files from the run's artifacts.
 name: build
 
 on:
   workflow_dispatch:
-  push:
-    tags: ["v*"]
+    inputs:
+      tag:
+        description: Existing release tag to rebuild (empty for artifacts only)
+        type: string
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+      release-id:
+        description: Existing Release Please release ID
+        type: string
 
 permissions:
-  contents: write # needed to create the release
+  contents: write
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || '' }}
 
 jobs:
   build:
@@ -26,6 +35,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -43,16 +54,20 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
 
+      - name: Install unzip on Windows
+        if: runner.os == 'Windows'
+        run: choco install unzip --no-progress --yes
+
       - run: pnpm install --frozen-lockfile
       - run: bash scripts/fetch-singbox.sh ${{ matrix.singbox }}
       - run: pnpm test
 
       - name: Tag must match package.json version
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: env.RELEASE_TAG != ''
         shell: bash
         run: |
           v=$(node -p "require('./package.json').version")
-          [ "${GITHUB_REF_NAME#v}" = "$v" ] || { echo "tag $GITHUB_REF_NAME != package.json $v"; exit 1; }
+          [ "${RELEASE_TAG#v}" = "$v" ] || { echo "tag $RELEASE_TAG != package.json $v"; exit 1; }
 
       - uses: tauri-apps/tauri-action@v0
         id: tauri
@@ -61,16 +76,16 @@ jobs:
         with:
           tauriScript: pnpm tauri
           args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
-          # Only tag builds create/update the release; all jobs upload into the same draft.
-          tagName: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
-          releaseName: Switchyard ${{ github.ref_name }}
-          releaseDraft: true
+          releaseId: ${{ inputs.release-id }}
+          tagName: ${{ env.RELEASE_TAG }}
+          releaseName: Switchyard ${{ env.RELEASE_TAG }}
+          releaseDraft: ${{ inputs.release-id == '' }}
           releaseBody: |
             Installers for macOS (Apple Silicon and Intel .dmg), Linux (AppImage and .deb, x64 and arm64) and Windows (x64 setup .exe).
             Builds are unsigned; see the README for first-launch steps.
 
       - uses: actions/upload-artifact@v4
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        if: env.RELEASE_TAG == ''
         with:
           name: switchyard-${{ matrix.target }}
           path: |
