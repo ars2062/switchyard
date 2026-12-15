@@ -1,3 +1,5 @@
+import { parseXray } from "./xray";
+
 // Share links -> sing-box outbounds. Pure; no Tauri imports so Vitest can run it.
 
 export const PROTOCOLS = ["vless", "vmess", "trojan", "shadowsocks", "hysteria2"] as const;
@@ -46,11 +48,18 @@ export function parseLink(raw: string): ParsedLink {
 /** Splits pasted text (or a base64 blob of links) into parsed links + per-line errors. */
 export function parseLinks(text: string) {
   let t = text.trim();
-  if (t && !t.includes("://")) {
+  if (t && !t.startsWith("[") && !t.startsWith("{") && !t.includes("://")) {
     try {
-      t = b64decode(t);
+      t = b64decode(t).trim();
     } catch {
       /* not base64; fall through and report per-line errors */
+    }
+  }
+  if (t.startsWith("[") || t.startsWith("{")) {
+    try {
+      return parseXray(JSON.parse(t));
+    } catch {
+      return { ok: [], errors: ["Invalid JSON subscription"], warning: undefined };
     }
   }
   const ok: (ParsedLink & { raw: string })[] = [];
@@ -62,7 +71,7 @@ export function parseLinks(text: string) {
       errors.push(`${raw.length > 48 ? raw.slice(0, 48) + "…" : raw}: ${(e as Error).message}`);
     }
   }
-  return { ok, errors };
+  return { ok, errors, warning: undefined };
 }
 
 function parseUrl(raw: string) {

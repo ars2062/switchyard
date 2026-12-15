@@ -152,13 +152,13 @@ export const useStore = create<Store>()((set, get) => ({
       // v2rayN UA: most panels then answer with a base64/plain link list rather than Clash YAML.
       const res = await fetch(sub.url, { headers: { "User-Agent": "v2rayN/7.0" }, connectTimeout: 15_000 });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const { ok, errors } = parseLinks(await res.text());
+      const { ok, errors, warning } = parseLinks(await res.text());
       // An empty/garbage response must not wipe the existing servers.
-      if (!ok.length) throw new Error(`no valid links in response${errors.length ? ` (${errors.length} unparseable)` : ""}`);
+      if (!ok.length) throw new Error(`no valid links in response${errors.length ? `: ${errors[0]}` : ""}`);
       set((s) => ({ servers: [...s.servers.filter((x) => x.subscriptionId !== id), ...mergeServers(s.servers, ok, id)] }));
       patch({
         lastUpdated: Date.now(),
-        lastError: errors.length ? `${errors.length} link(s) skipped` : undefined,
+        lastError: warning ? [warning, ...errors].join(" ") : errors.length ? `${errors.length} link(s) skipped` : undefined,
         usage: parseUserinfo(res.headers.get("subscription-userinfo")),
       });
     } catch (e) {
@@ -180,11 +180,11 @@ export const useStore = create<Store>()((set, get) => ({
   },
 
   importLinks(text) {
-    const { ok, errors } = parseLinks(text);
+    const { ok, errors, warning } = parseLinks(text);
     const known = new Set(get().servers.map((s) => s.raw));
     const fresh = ok.filter((l) => !known.has(l.raw) && known.add(l.raw));
     set({ servers: [...get().servers, ...fresh.map((l) => ({ ...l, id: crypto.randomUUID() }))] });
-    return { added: fresh.length, skipped: ok.length - fresh.length, errors };
+    return { added: fresh.length, skipped: ok.length - fresh.length, errors: warning ? [warning, ...errors] : errors };
   },
 
   removeServer(id) {
