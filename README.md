@@ -133,27 +133,15 @@ scripts/           sing-box fetcher, version sync, icon drawing
 
 ## Releasing
 
-The version lives in **`package.json`** only. Tauri reads it from there, and an npm `version` hook syncs it into `Cargo.toml`/`Cargo.lock`.
+[release-please](https://github.com/googleapis/release-please) manages versions and changelogs from conventional commits on `main`.
 
-Prepare a version bump on a branch and merge it through a pull request:
+1. Merge changes through PRs with conventional titles (`fix:`, `feat:`, or `feat!:` for breaking changes).
+2. Release Please opens or updates a release PR with `package.json`, the Rust crate/lockfile versions and `CHANGELOG.md`. Tauri reads the version from `package.json`.
+3. Merge the release PR to create the tag and GitHub Release. The same workflow calls the installer build for all five targets, so it also works with the built-in `GITHUB_TOKEN`.
 
-```sh
-git switch -c release/0.1.1 origin/main
-npm version 0.1.1 --no-git-tag-version
-git add package.json src-tauri/Cargo.toml src-tauri/Cargo.lock
-git commit -m "chore: release 0.1.1"
-git push -u origin release/0.1.1
-```
+Config: `release-please-config.json` and `.release-please-manifest.json`. Pre-1.0 breaking changes bump the minor version. Release PR CI is explicitly dispatched because bot-created PRs do not trigger it automatically. GitHub Actions must be allowed to create PRs under Settings → Actions → General. An optional `RELEASE_PLEASE_TOKEN` can replace the built-in token.
 
-After merging the pull request, tag the merged commit on `main`:
-
-```sh
-git fetch origin main
-git tag v0.1.1 origin/main
-git push origin v0.1.1
-```
-
-CI builds all platforms, checks the tag matches `package.json`, and creates a **draft release** with every installer attached. Review the draft, write the notes and click *Publish*. Follow [semver](https://semver.org): `0.x` while things may still change.
+The build workflow also supports manual rebuilds: select **build → Run workflow**, then enter an existing release tag. Leave the tag empty for CI artifacts only. Desktop builds are unsigned; inspect the installers before sharing them.
 
 ## Contributing
 
